@@ -106,6 +106,8 @@ class GaitEvaluatorBase:
                 if terminate_when_done:
                     break
                 obs, info = self.env.reset()
+                if time_step + 1 < max_timestep:
+                    gait_data.record_episode_start()
         gait_data.print_brief_data()
 
         gait_data_path = os.path.join(result_dir, file_name)

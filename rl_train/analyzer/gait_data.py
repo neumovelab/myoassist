@@ -42,6 +42,10 @@ class GaitData:
             # "sample_rate": 100,
         }
 
+    def record_episode_start(self):
+        """Record the index of the next frame after an environment reset."""
+        self.metadata.setdefault("episode_start_indices", []).append(self.metadata["data_length"])
+
     def add_data(
         self,
         *,

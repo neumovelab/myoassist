@@ -54,7 +54,7 @@ class GaitAnalyzer:
 
     def get_gait_segment_index(self, *, is_right_foot_based: bool):
         """
-        Calculate gait segment indices based on foot sensor data.
+        Calculate gait segment indices within each recorded episode.
 
         Parameters:
         - is_right_foot_based (bool): Determines if the analysis is based on the right foot.
@@ -64,44 +64,45 @@ class GaitAnalyzer:
         """
 
         primary_char = "r" if is_right_foot_based else "l"
-
-        result_strike_to_toe_off = []
         sensor_data = self.gait_data.series_data["sensor_data"]
+        foot = [v[0] for v in sensor_data[f"{primary_char}_foot"]["data"]]
+        toes = [v[0] for v in sensor_data[f"{primary_char}_toes"]["data"]]
+        hip = np.array([v[0] for v in self.gait_data.series_data["joint_data"][f"hip_flexion_{primary_char}"]["qpos"]])
+        frame_count = max(len(foot), len(toes), len(hip))
+        boundaries = [0, *self.gait_data.metadata.get("episode_start_indices", []), frame_count]
+
+        segments = []
+        for start, end in zip(boundaries, boundaries[1:]):
+            episode_segments = self._segment_episode(foot[start:end], toes[start:end], hip[start:end])
+            segments.extend(
+                (strike + start, toe_off + start, next_strike + start) for strike, toe_off, next_strike in episode_segments
+            )
+        return segments
+
+    def _segment_episode(self, foot, toes, hip):
+        result_strike_to_toe_off = []
         foot_threshold = 0.1
 
         primary_stance_ing = False
         primary_stance_start_idx = None
-        for idx, (primary_foot, primary_toes) in enumerate(
-            zip(
-                [v[0] for v in sensor_data[f"{primary_char}_foot"]["data"]],
-                [v[0] for v in sensor_data[f"{primary_char}_toes"]["data"]],
-            )
-        ):
-            if idx > 0:
-                prev_primary_combined = (
-                    sensor_data[f"{primary_char}_foot"]["data"][idx - 1][0]
-                    + sensor_data[f"{primary_char}_toes"]["data"][idx - 1][0]
-                )
-                curr_primary_combined = (
-                    sensor_data[f"{primary_char}_foot"]["data"][idx][0] + sensor_data[f"{primary_char}_toes"]["data"][idx][0]
-                )
-                prev_primary_foot = sensor_data[f"{primary_char}_foot"]["data"][idx - 1][0]
-                curr_primary_foot = sensor_data[f"{primary_char}_foot"]["data"][idx][0]
-                prev_primary_toes = sensor_data[f"{primary_char}_toes"]["data"][idx - 1][0]
-                curr_primary_toes = sensor_data[f"{primary_char}_toes"]["data"][idx][0]
+        for idx in range(1, min(len(foot), len(toes))):
+            prev_primary_foot, curr_primary_foot = foot[idx - 1], foot[idx]
+            prev_primary_toes, curr_primary_toes = toes[idx - 1], toes[idx]
+            prev_primary_combined = prev_primary_foot + prev_primary_toes
+            curr_primary_combined = curr_primary_foot + curr_primary_toes
 
-                is_primary_foot_down = prev_primary_foot < foot_threshold and curr_primary_foot >= foot_threshold
-                is_primary_toe_off = prev_primary_toes > foot_threshold and curr_primary_toes <= foot_threshold
-                is_primary_rising_edge = prev_primary_combined < foot_threshold and curr_primary_combined >= foot_threshold
-                is_primary_falling_edge = prev_primary_combined >= foot_threshold and curr_primary_combined < foot_threshold
-                if is_primary_rising_edge and is_primary_foot_down and primary_stance_start_idx is None:
-                    primary_stance_ing = True
-                    primary_stance_start_idx = idx
-                elif is_primary_falling_edge and is_primary_toe_off and primary_stance_ing:
-                    primary_stance_ing = False
-                    if primary_stance_start_idx is not None:
-                        result_strike_to_toe_off.append((primary_stance_start_idx, idx))
-                    primary_stance_start_idx = None
+            is_primary_foot_down = prev_primary_foot < foot_threshold and curr_primary_foot >= foot_threshold
+            is_primary_toe_off = prev_primary_toes > foot_threshold and curr_primary_toes <= foot_threshold
+            is_primary_rising_edge = prev_primary_combined < foot_threshold and curr_primary_combined >= foot_threshold
+            is_primary_falling_edge = prev_primary_combined >= foot_threshold and curr_primary_combined < foot_threshold
+            if is_primary_rising_edge and is_primary_foot_down and primary_stance_start_idx is None:
+                primary_stance_ing = True
+                primary_stance_start_idx = idx
+            elif is_primary_falling_edge and is_primary_toe_off and primary_stance_ing:
+                primary_stance_ing = False
+                if primary_stance_start_idx is not None:
+                    result_strike_to_toe_off.append((primary_stance_start_idx, idx))
+                primary_stance_start_idx = None
 
         result_strike_to_strike = []
         for idx in range(len(result_strike_to_toe_off) - 1):
@@ -110,7 +111,7 @@ class GaitAnalyzer:
             )
         result_strike_to_strike = result_strike_to_strike[1:]
         # Drop the first (start-up) stride like the sensor path above, so the counts compare like for like
-        fallback = self._hip_flexion_segments(primary_char)[1:]
+        fallback = self._hip_flexion_segments(hip)[1:]
         # Trust the sensors only when they agree with the hip-flexion stride count. Both observed
         # failure modes are count errors: no segments at all when a sole carries the load, and
         # roughly double when device and human geoms both contact -- OpenExo_L1 reports 12 strikes
@@ -119,14 +120,13 @@ class GaitAnalyzer:
             return result_strike_to_strike
         return fallback
 
-    def _hip_flexion_segments(self, side_char: str):
-        """Gait segments from peak hip flexion, when the foot sensors report nothing.
+    def _hip_flexion_segments(self, hip: np.ndarray):
+        """Estimate gait segments from peak hip flexion when contact detection is unreliable.
 
         The `*_foot` / `*_toes` touch sensors sit in small boxes on calcn and toes. A device that
         adds a sole under the foot lifts those boxes clear of the ground contact -- measured at
         2.6-2.8 cm outside a 3 cm half-height for DephyExoBoot_L1 and Humotech_L1 -- so the
-        sensors read zero for the whole rollout and this returns nothing at all, which silently
-        skips the composite figure for those devices.
+        sensors can read zero for the whole episode and yield no contact-based segments.
 
         Peak hip flexion falls in terminal swing, a fixed fraction of a cycle before foot strike.
         Checked against sensor-derived strikes on the devices whose sensors do work, it leads them
@@ -136,7 +136,6 @@ class GaitAnalyzer:
         """
         from scipy.signal import find_peaks
 
-        hip = np.array([v[0] for v in self.gait_data.series_data["joint_data"][f"hip_flexion_{side_char}"]["qpos"]])
         peaks, _ = find_peaks(hip, distance=15, prominence=0.15)
         if len(peaks) < 3:
             return []
