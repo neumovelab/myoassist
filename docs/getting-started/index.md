@@ -93,6 +93,8 @@ This one command installs MyoAssist and all of its dependencies, including the t
 packages (`myo-sim`, `assist-sim`, and `myoassist-terrains`) from PyPI. It uses `uv` so the
 `pyproject.toml` override applies (see "Why uv?" above).
 
+After updating an existing checkout, activate its virtual environment and rerun `uv pip install -e .` from the repository root. This refreshes the dependencies, including the `myo-sim` release that fixes the unintended chest mass in `myofullbody`.
+
 ### Step 4: Verify Installation
 
 ```bash
