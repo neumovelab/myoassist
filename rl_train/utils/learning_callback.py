@@ -85,6 +85,7 @@ class BaseCustomLearningCallback(BaseCallback):
                     if key not in self.episode_reward_dict_sum[idx]:
                         self.episode_reward_dict_sum[idx][key] = 0
                     self.episode_reward_dict_sum[idx][key] += val
+                self.current_reward_dict_sum[idx].clear()
 
         return True
 
@@ -216,7 +217,6 @@ class BaseCustomLearningCallback(BaseCallback):
             self.episode_counts = np.zeros(self.training_env.num_envs)
             self.episode_length_counts = np.zeros(self.training_env.num_envs)
             self.episode_reward_dict_sum = [{} for _ in range(self.training_env.num_envs)]
-            self.current_reward_dict_sum = [{} for _ in range(self.training_env.num_envs)]
 
         if self.log_count % self.evaluate_freq == 0 and self.log_count != 0:
             # Create new pool each time to prevent memory leaks
