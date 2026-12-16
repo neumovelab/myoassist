@@ -1,5 +1,5 @@
 {
-    "total_timesteps": 30000000,
+    "total_timesteps": 5000000,
     "evaluate_param_list": [
         {
             "num_timesteps": 200,
@@ -119,7 +119,7 @@
         "tau": 0.005,
         "gamma": 0.99,
         "train_freq": 64,
-        "gradient_steps": -1,
+        "gradient_steps": 256,
         "ent_coef": "auto",
         "target_entropy": "auto",
         "device": "cpu",

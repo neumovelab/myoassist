@@ -179,7 +179,7 @@ Used when `algorithm` is `"SAC"`; `ppo_params` and `policy_params` are then not 
 | `tau` | Target-network update rate | 0.005 |
 | `gamma` | Discount factor | 0.99 |
 | `train_freq` | Steps of every parallel environment per rollout. `logging_frequency` and `evaluate_frequency` count rollouts. | 64 |
-| `gradient_steps` | Updates per rollout; -1 makes one update per collected transition | -1 |
+| `gradient_steps` | Updates per rollout; -1 makes one update per collected transition. `imitation_tutorial_22_sac.json` sets 256, one update per four transitions with its 16 environments, which trains about four times faster. | -1 |
 | `ent_coef` | Entropy coefficient, or "auto" to tune it | "auto" |
 | `target_entropy` | Target entropy for the automatic tuning | "auto" |
 | `device` | Torch device | "cpu" |
