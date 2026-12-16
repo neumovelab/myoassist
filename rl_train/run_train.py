@@ -104,8 +104,15 @@ def ppo_train_with_parameters(config, train_time_step, is_rendering_on, train_lo
 
     custom_callback = EnvironmentHandler.get_callback(config, train_log_handler)
 
+    # SB3 counts log_interval in rollouts for PPO but in episodes for SAC, where 1 would print a
+    # table for every fall.
+    log_interval = 1 if config.algorithm == "PPO" else 1000
     model.learn(
-        reset_num_timesteps=False, total_timesteps=train_time_step, log_interval=1, callback=custom_callback, progress_bar=True
+        reset_num_timesteps=False,
+        total_timesteps=train_time_step,
+        log_interval=log_interval,
+        callback=custom_callback,
+        progress_bar=True,
     )
     env.close()
     print("learning done!")

@@ -208,3 +208,36 @@ class TrainSessionConfigBase:
         mirror_coef: float = 0.0
 
     ppo_params: PPOParams = field(default_factory=PPOParams)
+
+    # "PPO" (default; reads policy_params and ppo_params) or "SAC" (reads sac_params).
+    algorithm: str = "PPO"
+
+    @dataclass
+    class SACParams:
+        """Stable-Baselines3 SAC arguments; the network is SB3's MlpPolicy, one actor and twin Q critics.
+
+        Defaults are SB3's except `learning_starts` (the rl-baselines3-zoo value for the MuJoCo
+        locomotion tasks) and `train_freq`/`gradient_steps`.
+
+        One rollout is `train_freq` steps of every env followed by `gradient_steps` updates. The
+        training callback logs and checkpoints in units of rollouts, so `train_freq` is a block
+        rather than SB3's 1, and `logger_params` counts those blocks. `gradient_steps=-1` makes
+        one update per collected transition, which is the ratio of the SAC paper; a smaller count
+        trades updates for wall time.
+        """
+
+        learning_rate: float = 3e-4
+        buffer_size: int = 1_000_000
+        learning_starts: int = 10_000
+        batch_size: int = 256
+        tau: float = 0.005
+        gamma: float = 0.99
+        train_freq: int = 64
+        gradient_steps: int = -1
+        ent_coef: str = "auto"
+        target_entropy: str = "auto"
+        device: str = "cpu"
+        # Hidden layer widths of the actor ("pi") and of each Q critic ("qf").
+        net_arch: dict = field(default_factory=lambda: {"pi": [256, 256], "qf": [256, 256]})
+
+    sac_params: SACParams = field(default_factory=SACParams)

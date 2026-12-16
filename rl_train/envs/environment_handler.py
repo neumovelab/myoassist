@@ -262,6 +262,12 @@ class EnvironmentHandler:
     @staticmethod
     def get_stable_baselines3_model(config: TrainSessionConfigBase, env, trained_model_path: str | None = None):
         import stable_baselines3
+
+        assert config.algorithm in ("PPO", "SAC"), f"algorithm must be 'PPO' or 'SAC'; got {config.algorithm!r}"
+        # Before the policy imports below: they switch on autograd anomaly detection process-wide.
+        if config.algorithm == "SAC":
+            return EnvironmentHandler._get_sac_model(config, env, trained_model_path)
+
         from rl_train.train.policies.rl_agent_human import HumanActorCriticPolicy
         from rl_train.train.policies.rl_agent_exo import HumanExoActorCriticPolicy
 
@@ -308,6 +314,7 @@ class EnvironmentHandler:
                     policy_kwargs=DictionableDataclass.to_dict(config.policy_params),
                     verbose=2,
                     mirror_coef=mirror_coef,
+                    seed=config.env_params.seed,
                     obs_perm=obs_perm,
                     act_perm=act_perm,
                     n_muscle_actuators=n_muscle,
@@ -319,9 +326,42 @@ class EnvironmentHandler:
                     env=env,
                     policy_kwargs=DictionableDataclass.to_dict(config.policy_params),
                     verbose=2,
+                    seed=config.env_params.seed,
                     **ppo_kwargs,
                 )
         return model
+
+    @staticmethod
+    def _get_sac_model(config, env, trained_model_path: str | None = None):
+        """SB3 SAC with its standard MlpPolicy, configured by `config.sac_params`."""
+        import stable_baselines3
+
+        custom_policy_params = config.policy_params.custom_policy_params
+        # Ignoring it would hand a restricted device actor the full observation without a word.
+        assert not custom_policy_params.net_indexing_info, (
+            "net_indexing_info routes observations to separate PPO actors; SAC has one actor over the "
+            "full observation and action. Remove it, or use algorithm 'PPO'."
+        )
+        if trained_model_path is not None:
+            print(f"Loading trained model from {trained_model_path}")
+            return stable_baselines3.SAC.load(trained_model_path, env=env)
+
+        sac_kwargs = DictionableDataclass.to_dict(config.sac_params)
+        net_arch = sac_kwargs.pop("net_arch")
+        if config.env_params.prev_trained_policy_path:
+            assert not (custom_policy_params.reset_policy_net_after_load or custom_policy_params.reset_value_net_after_load), (
+                "reset_*_net_after_load is implemented for the PPO policies only"
+            )
+            print(f"Loading previous trained policy from {config.env_params.prev_trained_policy_path}")
+            return stable_baselines3.SAC.load(config.env_params.prev_trained_policy_path, env=env, verbose=2, **sac_kwargs)
+        return stable_baselines3.SAC(
+            policy="MlpPolicy",
+            env=env,
+            policy_kwargs={"net_arch": net_arch},
+            verbose=2,
+            seed=config.env_params.seed,
+            **sac_kwargs,
+        )
 
     @staticmethod
     def _mirror_permutations(config):

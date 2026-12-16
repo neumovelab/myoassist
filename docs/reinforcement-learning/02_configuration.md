@@ -38,6 +38,8 @@ Configuration files are located in `rl_train/train/train_configs/`:
 - `imitation_tutorial_22_separated_net_partial_obs.json` - Imitation learning with the `myolegs22` MSK and the Tutorial device. Partial observation gives the exo only ankle angle and velocity.
 - `imitation_tutorial_22_separated_net_full_obs.json` - Same setup with full exo observation.
 - `imitation_tutorial_22_separated_net_exo_off*.json` - Same setup with the exo held at a constant command (exo off).
+- `imitation_tutorial_22_single_net.json` - Same setup with one actor and one critic for the human and the exo together.
+- `imitation_tutorial_22_sac.json` - Same task trained with SAC instead of PPO.
 - `test.json` - Minimal config for the quick training test (see [Reinforcement Learning](index.md#2-quick-training-test)).
 - `device_sweep/` - Eight configs, one per bilateral exo, for the per-device sweep.
 - `prosthesis/` - Four configs, one per prosthetic device, on amputee models. See the [directory README](https://github.com/neumovelab/myoassist/blob/main/rl_train/train/train_configs/prosthesis/README.md).
@@ -163,6 +165,25 @@ TrainSessionConfigBase
 `MirrorPPO` is selected only when training starts from scratch. A run that loads
 `prev_trained_policy_path` uses `stable_baselines3.PPO`.
 
+### SAC Parameters
+
+Used when `algorithm` is `"SAC"`; `ppo_params` and `policy_params` are then not read. SAC uses the Stable-Baselines3 `MlpPolicy`: one actor over the full observation and action vectors. Separate human and exo actors (`net_indexing_info`) and `mirror_coef` are available with PPO only.
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `net_arch` | Hidden layer widths of the actor (`pi`) and of each Q critic (`qf`) | {"pi": [256, 256], "qf": [256, 256]} |
+| `learning_rate` | Learning rate | 3e-4 |
+| `buffer_size` | Replay buffer size in transitions | 1000000 |
+| `learning_starts` | Transitions collected with random actions before the first update | 10000 |
+| `batch_size` | Minibatch size per update | 256 |
+| `tau` | Target-network update rate | 0.005 |
+| `gamma` | Discount factor | 0.99 |
+| `train_freq` | Steps of every parallel environment per rollout. `logging_frequency` and `evaluate_frequency` count rollouts. | 64 |
+| `gradient_steps` | Updates per rollout; -1 makes one update per collected transition | -1 |
+| `ent_coef` | Entropy coefficient, or "auto" to tune it | "auto" |
+| `target_entropy` | Target entropy for the automatic tuning | "auto" |
+| `device` | Torch device | "cpu" |
+
 ### Policy Parameters
 
 | Parameter | Description | Example |
@@ -174,7 +195,7 @@ TrainSessionConfigBase
 | Parameter | Description | Example |
 |-----------|-------------|---------|
 | `net_arch` | Network architecture per network. Use `exo_actor` for one exo network, or `exo_actor_r` plus `exo_actor_l` for one weight-shared per-side network (see [Network Index Handler](04_network-index-handler.md)). | {"human_actor": [64, 64], "exo_actor": [8, 8], "common_critic": [64, 64]} |
-| `net_indexing_info` | Network indexing information for observation and action ranges | See [Network Index Handler](04_network-index-handler.md) |
+| `net_indexing_info` | Network indexing information for observation and action ranges. Leave it out to train one actor and one critic on the full observation and action. | See [Network Index Handler](04_network-index-handler.md) |
 | `log_std_init` | Initial log standard deviation | 0.0 |
 | `reset_shared_net_after_load` | No-op. The custom policies have no shared feature-extractor trunk, so `reset_network` ignores this flag. | false |
 | `reset_policy_net_after_load` | Reinitialize the policy network after loading `prev_trained_policy_path` | false |

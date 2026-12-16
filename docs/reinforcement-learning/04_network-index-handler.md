@@ -60,6 +60,19 @@ The number of activations corresponds to the number of muscles.
 }
 ```
 
+## Single-Actor Architecture
+
+To control the human and the device with one actor and one critic, leave out `net_indexing_info` and name one actor in `net_arch`. The actor reads every observation and drives every actuator, so no index ranges are needed:
+
+```json
+"custom_policy_params": {
+    "net_arch": {"actor": [64, 64], "common_critic": [64, 64]},
+    "log_std_init": 0.0
+}
+```
+
+See `imitation_tutorial_22_single_net.json`.
+
 ## Multi-Actor Architecture
 
 ### Human Actor Network
