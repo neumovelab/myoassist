@@ -49,6 +49,18 @@ class CustomNetworkHumanExo(BasePPOCustomNetwork):
         layers.append(nn.Tanh())
         return nn.Sequential(*layers)
 
+    def _single_actor_indexing(self) -> dict:
+        """Index mapping for one actor and one critic over the full observation and action."""
+        actor_names = [name for name in self.net_arch if name != "common_critic"]
+        assert len(actor_names) == 1, (
+            f"net_arch names {len(actor_names)} actors {actor_names}; without net_indexing_info there must be "
+            f"exactly one, because nothing says which observations and actuators each would get"
+        )
+        n_obs, n_act = self.observation_space.shape[0], self.action_space.shape[0]
+        observation = [{"type": "range", "range": [0, n_obs]}]
+        action = [{"type": "range_mapping", "range_net": [0, n_act], "range_action": [0, n_act]}]
+        return {actor_names[0]: {"observation": observation, "action": action}, "common_critic": {"observation": observation}}
+
     def _uses_shared_side_exo(self) -> bool:
         """True when the config asks for one exo network applied to each leg in turn.
 
@@ -75,9 +87,30 @@ class CustomNetworkHumanExo(BasePPOCustomNetwork):
         return present[0]
 
     def reset_policy_networks(self):
+        """Build one actor per `net_indexing_info` entry that has an `action` list.
+
+        Which actors exist is the config's choice. `human_actor` with `exo_actor` (or the
+        shared-weight pair `exo_actor_r`/`exo_actor_l`) splits human and device; any other name
+        builds one more actor. With no `net_indexing_info` at all, the one actor named in
+        `net_arch` reads every observation and drives every actuator, human and device alike.
+        The critic is always `common_critic`. EnvironmentHandler._validate_action_layout checks
+        that declared actors together drive every actuator.
+        """
+        if not self.net_indexing_info:
+            self.net_indexing_info = self._single_actor_indexing()
         self.network_index_handler = NetworkIndexHandler(self.net_indexing_info, self.observation_space, self.action_space)
-        self.human_policy_net = self._build_actor_mlp("human_actor")
-        actor_nets = {"human_actor": self.human_policy_net}
+        actor_names = [name for name, info in self.net_indexing_info.items() if "action" in info]
+        assert actor_names, (
+            f"net_indexing_info declares no actor (no entry with an 'action' list): {list(self.net_indexing_info)}"
+        )
+        missing_arch = [name for name in actor_names if name not in self.net_arch and name != _SHARED_SIDE_EXO_NETS[1]]
+        assert not missing_arch, f"net_arch has no layer widths for actor(s) {missing_arch}"
+
+        # Attribute names are kept from the fixed human/exo layout so saved checkpoints still load.
+        actor_nets = {}
+        if "human_actor" in actor_names:
+            self.human_policy_net = self._build_actor_mlp("human_actor")
+            actor_nets["human_actor"] = self.human_policy_net
 
         if self._uses_shared_side_exo():
             right, left = _SHARED_SIDE_EXO_NETS
@@ -107,9 +140,15 @@ class CustomNetworkHumanExo(BasePPOCustomNetwork):
             self.exo_policy_net_left = shared_exo_net
             actor_nets[right] = shared_exo_net
             actor_nets[left] = shared_exo_net
-        else:
+        elif "exo_actor" in actor_names:
             self.exo_policy_net = self._build_actor_mlp("exo_actor")
             actor_nets["exo_actor"] = self.exo_policy_net
+
+        for name in actor_names:
+            if name not in actor_nets:
+                net = self._build_actor_mlp(name)
+                setattr(self, f"actor_net_{name}", net)
+                actor_nets[name] = net
 
         self.actor_nets = actor_nets
 
