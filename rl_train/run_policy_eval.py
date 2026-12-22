@@ -81,7 +81,7 @@ def main():
     from rl_train.envs.myoassist_leg_base import MyoAssistLegBase
     from rl_train.analyzer.train_log_analyzer import TrainLogAnalyzer
     from rl_train.analyzer.gait_analyze import GaitAnalyzer
-    from rl_train.analyzer.gait_evaluate import GaitData, ImitationGaitEvaluator
+    from rl_train.analyzer.gait_evaluate import VARYING_SPEED_ROLLOUT, GaitData, ImitationGaitEvaluator
     from myoassist_utils.eval_utils import build_composite, CompositeInputs, CMAPS
 
     with open(os.path.join(log_dir, "session_config.json"), "r") as f:
@@ -90,15 +90,7 @@ def main():
 
     if args.varying:
         base = dict(config.evaluate_param_list[0]) if config.evaluate_param_list else {}
-        base.update(
-            {
-                "velocity_mode": "SINUSOIDAL",
-                "min_target_velocity": 0.8,
-                "max_target_velocity": 1.4,
-                "target_velocity_period": 20.0,
-                "num_timesteps": 1200,
-            }
-        )
+        base.update(VARYING_SPEED_ROLLOUT)
         base.setdefault("cam_distance", 3.0)
         base.setdefault("cam_type", "follow")
         base.setdefault("visualize_activation", True)

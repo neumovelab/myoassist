@@ -197,6 +197,17 @@ python rl_train/run_policy_eval.py [path/to/trainsession/folder]
 | `--legacy-plots` | Also write the legacy per-panel PNGs. |
 
 
+### Several training seeds
+
+Evaluate the same configuration trained with several seeds:
+
+```bash
+python -m rl_train.run_seed_eval [session folder] [session folder] ... --output-dir [folder]
+```
+
+Every session walks the same episodes, the `--varying` rollout once per evaluation seed (101 to 110 unless `--eval-seeds` says otherwise). The evaluation seed sets the start frame. The output folder gets one CSV row per training seed with the mean and the standard deviation over the seeds (`seeds.csv`), the single episodes, the activations over the gait cycle next to the reference EMG, and a figure of the training curves. The script also names the training seed with the median evaluation return. `--help` defines every column.
+
+
 After training, an `analyze_results` folder will be created inside your `train_session` directory.  
 This folder contains various plots and videos that visualize your agent's performance.
 

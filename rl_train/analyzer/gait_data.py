@@ -59,6 +59,7 @@ class GaitData:
                 mj_model.actuator(idx).name: {
                     "transmission": TRANSMISSION_NAMES.get(int(mj_model.actuator(idx).trntype[0]), "other"),
                     "ctrlrange": [float(v) for v in mj_model.actuator(idx).ctrlrange],
+                    "is_muscle": bool(mj_model.actuator_dyntype[idx] == mujoco.mjtDyn.mjDYN_MUSCLE),
                 }
                 for idx in range(mj_model.nu)
             }

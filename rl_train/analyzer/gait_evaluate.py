@@ -15,6 +15,17 @@ from rl_train.envs.environment_handler import EnvironmentHandler
 from scipy.signal import butter, filtfilt
 
 
+# The varying-speed rollout of the evaluation report (`run_policy_eval.py --varying`): one full
+# period of the target speed takes 20 s, so 1200 control steps at 30 Hz hold two periods.
+VARYING_SPEED_ROLLOUT = {
+    "velocity_mode": "SINUSOIDAL",
+    "min_target_velocity": 0.8,
+    "max_target_velocity": 1.4,
+    "target_velocity_period": 20.0,
+    "num_timesteps": 1200,
+}
+
+
 class GaitEvaluatorBase:
     JOINT_LIMIT = {
         "HIP": (-30, 35),
@@ -52,10 +63,16 @@ class GaitEvaluatorBase:
             except (AttributeError, IndexError):
                 pass
 
-    def evaluate(
+    def load_model(self):
+        """The policy of the last checkpoint in the training log."""
+        trained_model_path = self.train_log_handler.get_path2save_model(self.train_log_handler.log_datas[-1].num_timesteps)
+        return EnvironmentHandler.get_stable_baselines3_model(
+            self.session_config, self.env, trained_model_path=trained_model_path
+        )
+
+    def rollout(
         self,
-        result_dir: str,
-        file_name: str,
+        model,
         *,
         velocity_mode: MyoAssistLegBase.VelocityMode,
         target_velocity_period: float,
@@ -63,19 +80,19 @@ class GaitEvaluatorBase:
         max_target_velocity: float,
         terminate_when_done: bool,
         max_timestep: int = 600,
-    ):
-        # print(f"load from {self.train_log_handler.get_path2save_model(self.train_log_handler.log_datas[-1].num_timesteps)}")
-        # Use get_stable_baselines3_model from EnvironmentHandler to load the model
-        trained_model_path = self.train_log_handler.get_path2save_model(self.train_log_handler.log_datas[-1].num_timesteps)
-        model = EnvironmentHandler.get_stable_baselines3_model(
-            self.session_config, self.env, trained_model_path=trained_model_path
-        )
-        # print(f"model.num_timesteps: {model.num_timesteps}")
+        seed: int | None = None,
+    ) -> GaitData:
+        """Run the deterministic policy for up to `max_timestep` control steps and record it.
 
+        `seed` seeds the environment, which draws the start frame of the episode. None keeps the
+        generator the environment was built with. The metadata holds the `total_reward` of the
+        rollout and whether the model `fell`.
+        """
         self.env.mujoco_render_frames = False
 
-        # Set velocity mode
         env_myoassist: MyoAssistLegBase = self.env.unwrapped
+        if seed is not None:
+            env_myoassist.seed(seed)
         env_myoassist.set_target_velocity_mode_manually(
             velocity_mode,
             0,
@@ -85,37 +102,36 @@ class GaitEvaluatorBase:
             target_velocity_period=target_velocity_period,
         )
 
-        # gait_data = GaitData(mj_model=env.sim.model, mj_data=env.sim.data)
         gait_data = GaitData()
+        gait_data.metadata.update(total_reward=0.0, fell=False)
 
         obs, info = self.env.reset()
 
         for time_step in range(max_timestep):
-            # time.sleep(env.dt)
             action, _states = model.predict(obs, deterministic=True)
 
-            obs, rewards, done, truncated, info = self.env.step(action)
+            obs, reward, done, truncated, info = self.env.step(action)
             gait_data.add_data(
                 mj_model=self.env.sim.model,
                 mj_data=self.env.sim.data,
                 target_velocity=env_myoassist._target_velocity,
                 printing=True if time_step == 0 else False,
             )
+            gait_data.metadata["total_reward"] += float(reward)
+
+            gait_data.metadata["fell"] = gait_data.metadata["fell"] or bool(done)
 
             if done or truncated:
                 if terminate_when_done:
                     break
                 obs, info = self.env.reset()
-        gait_data.print_brief_data()
+        return gait_data
 
+    def evaluate(self, result_dir: str, file_name: str, **rollout_kwargs) -> str:
+        """Run `rollout` with the last checkpoint, save the recording, and return its path."""
+        gait_data = self.rollout(self.load_model(), **rollout_kwargs)
         gait_data_path = os.path.join(result_dir, file_name)
         gait_data.save_json_data(gait_data_path)
-        gait_data_read = GaitData()
-        gait_data_read.read_json_data(gait_data_path)
-        # print("==============================READ DATA==================================")
-        gait_data_read.print_brief_data()
-        # print("==============================READ DATA==================================")
-
         return gait_data_path
 
     def replay(
@@ -523,6 +539,9 @@ class ImitationGaitEvaluator(GaitEvaluatorBase):
         if self.ref_data_dict is not None:
             self.session_config.env_params.reference_data = self.ref_data_dict
         super().initialize_env()
+        # An evaluation rollout may start late in the reference. Without this the episode is cut
+        # off where the reference ends, although the policy is still walking.
+        self.env.unwrapped._loop_reference_data = True
 
         self.env.close()
         print("Evaluate done!")
