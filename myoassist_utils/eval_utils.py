@@ -24,7 +24,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.collections import LineCollection
 from matplotlib.colors import LinearSegmentedColormap, Normalize
+from matplotlib.lines import Line2D
 
+from myoassist_utils.reference_emg import (
+    MUSCLE_TO_EMG_GROUP,
+    MUSCLES_WITHOUT_EMG,
+    REFERENCE_EMG_LABEL,
+    reference_emg_curve,
+)
 from rl_train.analyzer.gait_data import GaitData
 from rl_train.analyzer.gait_analyze import GaitAnalyzer
 
@@ -39,6 +46,7 @@ LINE_BLACK = "#000000"
 LINE_GREY = "#666666"
 FILL_GREY = "#bbbbbb"
 REF_STYLE = dict(color=LINE_BLACK, linestyle="--", linewidth=1.0)
+EMG_STYLE = dict(color=LINE_GREY, linestyle="--", linewidth=1.2, zorder=5)
 TOE_OFF_STYLE = dict(color=LINE_BLACK, linestyle="--", linewidth=0.8, alpha=0.5)
 
 
@@ -358,7 +366,7 @@ def _device_output(gait_data: GaitData, name: str):
     return sign, unit
 
 
-def draw_muscle_grid(axes_flat, gait_data: GaitData, n_cols: int = 4, norm=None, cmap=None) -> None:
+def draw_muscle_grid(axes_flat, gait_data: GaitData, n_cols: int = 4, norm=None, cmap=None, reference_emg: bool = True) -> None:
     """axes_flat: flat iterable of Axes (>= muscles + exo). Empty axes hidden.
     Muscle activation (`act`) on [0,1] scale; data recorded without `act` falls
     back to the excitation |ctrl| and says so in the title. Device actuators on an
@@ -366,7 +374,10 @@ def draw_muscle_grid(axes_flat, gait_data: GaitData, n_cols: int = 4, norm=None,
 
     Constant speed (norm is None): mean +- SD (black). Varying (norm given): one
     trace per stride, colour-mapped by the stride's mean speed with the same
-    colormap as the kinematics (unified)."""
+    colormap as the kinematics (unified).
+
+    With `reference_emg`, the reference EMG of the muscle is drawn on the same axis,
+    dashed grey. The strides and the EMG both start at heel strike of the right leg."""
     segments = _segments_r(gait_data)
     toe_off = _toe_off_pct(gait_data, right=True)
     actuator_data = gait_data.series_data["actuator_data"]
@@ -414,6 +425,13 @@ def draw_muscle_grid(axes_flat, gait_data: GaitData, n_cols: int = 4, norm=None,
                 for y, col in _per_stride(ad[key], np.abs):
                     ax.plot(xg, y, color=col, lw=0.8 * TRAJ_LW, alpha=0.85)
             ax.set_ylim(0, 1)
+            muscle = name[:-2].lower()
+            if reference_emg and muscle in MUSCLE_TO_EMG_GROUP:
+                ax.plot(xg, reference_emg_curve(muscle, len(xg)), label=REFERENCE_EMG_LABEL, **EMG_STYLE)
+            elif reference_emg and muscle in MUSCLES_WITHOUT_EMG:
+                ax.text(
+                    0.98, 0.93, "no reference EMG", ha="right", va="top", transform=ax.transAxes, color=LINE_GREY, fontsize=6
+                )
         ax.axvline(toe_off, **TOE_OFF_STYLE)
         ax.set_xlim(0, 100)
         ax.set_title(unit_label, fontsize=8, pad=2)
@@ -511,6 +529,7 @@ def build_composite(
     fs: float = 30.0,
     cmap=None,
     mono_timeseries: bool = False,
+    reference_emg: bool = True,
 ) -> plt.Figure:
     """Unified B&W composite (fixed 4-row layout).
 
@@ -520,7 +539,9 @@ def build_composite(
     two Row-2 slots are repurposed —
         left  = Speed tracking (commanded vs simulated) + step length + cadence
         right = Kinematics (R leg), one teal trace per stride shaded by stride speed
-    and the Activation grid + Timeseries are velocity-colour-mapped (teal)."""
+    and the Activation grid + Timeseries are velocity-colour-mapped (teal).
+
+    `reference_emg` overlays the reference EMG on the muscle activations."""
     apply_style()
     if show:
         _ensure_gui_backend()
@@ -624,8 +645,17 @@ def build_composite(
     # Row 3: muscle grid (velocity-colour-mapped when varying)
     row3 = outer[2].subgridspec(nrows=n_mrows, ncols=n_mcols, hspace=0.65, wspace=0.30)
     mus_axes = [fig.add_subplot(row3[r, c]) for r in range(n_mrows) for c in range(n_mcols)]
-    draw_muscle_grid(mus_axes, inputs.gait_data, n_cols=n_mcols, norm=norm, cmap=cmap)
+    draw_muscle_grid(mus_axes, inputs.gait_data, n_cols=n_mcols, norm=norm, cmap=cmap, reference_emg=reference_emg)
     _section_header(outer[2], "Activation")
+    if reference_emg:
+        grid = outer[2].get_position(fig)
+        fig.legend(
+            handles=[Line2D([], [], label=REFERENCE_EMG_LABEL, **EMG_STYLE)],
+            loc="lower right",
+            bbox_to_anchor=(grid.x1, grid.y1 + 0.008),
+            borderaxespad=0,
+            frameon=False,
+        )
 
     # Row 4: timeseries (velocity-colour-mapped when varying)
     row4 = outer[3].subgridspec(nrows=n_timeseries, ncols=1, hspace=0.12)

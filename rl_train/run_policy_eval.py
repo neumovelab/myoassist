@@ -57,6 +57,12 @@ def _parse_args():
         default="rainbow",
         help="Speed colour map for varying-speed composites.",
     )
+    p.add_argument(
+        "--reference-emg",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Overlay the reference EMG on the muscle activations.",
+    )
     return p.parse_args()
 
 
@@ -223,6 +229,7 @@ def main():
             speed_varying=is_varying,
             fs=config.env_params.control_framerate,
             cmap=CMAPS[args.cmap],
+            reference_emg=args.reference_emg,
         )
 
 

@@ -172,6 +172,12 @@ def main():
     parser.add_argument("--exo-bool", type=lambda v: v.lower() == "true", default=None)
     parser.add_argument("--no-show", action="store_true", help="Skip pop-out window.")
     parser.add_argument(
+        "--reference-emg",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Overlay the reference EMG on the muscle activations.",
+    )
+    parser.add_argument(
         "--export-video", action="store_true", help="Record the full rollout and write rollout.mp4 to the output dir."
     )
     args = parser.parse_args()
@@ -241,6 +247,7 @@ def main():
         ),
         save_path=composite_path,
         show=not args.no_show,
+        reference_emg=args.reference_emg,
     )
 
 

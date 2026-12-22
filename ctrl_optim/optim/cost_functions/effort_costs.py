@@ -13,6 +13,8 @@ The integrals use the control period dt, so their values do not depend on it.
 import numpy as np
 from typing import Dict, List, Optional
 
+from myoassist_utils.reference_emg import EMG_GROUPS
+
 from .kinematic_costs import resample_strides
 
 GRAVITY = 9.81  # m/s^2
@@ -73,7 +75,7 @@ def calculate_emg_profile_cost(
 
     Args:
         muscle_activations (np.ndarray): Muscle activations, [timesteps, num_muscles]
-        ref_emg (np.ndarray): Reference EMG, [100, 11] (groups in the order of emg_groups)
+        ref_emg (np.ndarray): Reference EMG, [100, 11] (groups in the order of EMG_GROUPS)
         muscles_dict (Dict): Muscle indices of each group, for both legs
         eval_ctrl_mode (str): Control mode ('2D' or '3D')
         step_indices (np.ndarray): Heel-strike indices; strides run between every second one
@@ -81,11 +83,10 @@ def calculate_emg_profile_cost(
     Returns:
         float: EMG tracking cost (dimensionless)
     """
-    emg_groups = ["HAB", "HAD", "HFL", "GLU", "HAM", "RF", "VAS", "BFSH", "GAS", "SOL", "TA"]
     if eval_ctrl_mode == "2D":
         musc_fields = ["HFL", "GLU", "HAM", "RF", "VAS", "BFSH", "GAS", "SOL", "TA"]
     else:
-        musc_fields = emg_groups
+        musc_fields = EMG_GROUPS
 
     interp_act = resample_strides(muscle_activations, step_indices)  # [100, muscles, strides]
     if interp_act.shape[2] == 0:
@@ -96,7 +97,7 @@ def calculate_emg_profile_cost(
         if musc not in muscles_dict["l_leg"]:  # only the groups the model has
             continue
         musc_indices = list(muscles_dict["l_leg"][musc]) + list(muscles_dict["r_leg"].get(musc, []))
-        ref = ref_emg[:, emg_groups.index(musc)]
+        ref = ref_emg[:, EMG_GROUPS.index(musc)]
         group_costs.append(np.mean(np.square(interp_act[:, musc_indices, :] - ref[:, None, None])))
 
     return float(np.mean(group_costs)) if group_costs else 0.0

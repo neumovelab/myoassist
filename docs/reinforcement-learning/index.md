@@ -193,6 +193,7 @@ python rl_train/run_policy_eval.py [path/to/trainsession/folder]
 | `--no-show` | Skip the pop-out composite window. |
 | `--varying` | Replace `evaluate_param_list` with a single SINUSOIDAL 0.8-1.4 m/s rollout and emit the speed-tracking composite. |
 | `--cmap {rainbow,teal,bluered}` | Speed color map for varying-speed composites. |
+| `--no-reference-emg` | Leave the reference EMG (Perry and Burnfield) out of the muscle activation panels. It is drawn by default. |
 | `--legacy-plots` | Also write the legacy per-panel PNGs. |
 
 

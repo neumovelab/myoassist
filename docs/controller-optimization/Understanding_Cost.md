@@ -129,6 +129,8 @@ Penalizes the controller for relying on joint-limit torques, which represent the
 
 The squared difference between each muscle's activation and the reference EMG of its group, after each stride is resampled to 100 points. It is averaged over the samples, the strides, and the muscles of each group, then over the groups.
 
+The reference is `ctrl_optim/optim/ref_data/ref_EMG.csv`: 100 samples of the gait cycle from heel strike, for 11 muscle groups, adapted from Perry and Burnfield (2010). `myoassist_utils/reference_emg.py` loads it and documents its timing and normalization. The evaluation reports draw the same curves on the activation panels; `run_eval.py --no-reference-emg` leaves them out.
+
 ### Symmetry Cost
 
 Computed at detected left/right stance events using Euclidean differences of knee and ankle positions relative to the pelvis, averaged over the requested number of strides and divided by the leg length (hip to knee plus knee to ankle).
