@@ -16,6 +16,9 @@ class TrainSessionConfigBase:
     class EnvParams:
         @dataclass
         class RewardWeights:
+            # Not a field. A misspelled term would otherwise train without it and without a word.
+            REJECT_UNKNOWN_KEYS = True
+
             forward_reward: float = 0.01
             muscle_activation_penalty: float = 0.1
             # Price of device effort, in the same units as muscle_activation_penalty: both terms
@@ -103,6 +106,12 @@ class TrainSessionConfigBase:
         # Joint-limit (constraint-force) sensor names used by the constraint-force
         # penalty. Empty -> MyoAssistLegBase.JOINT_LIMIT_SENSOR_NAMES default.
         joint_limit_sensor_keys: list[str] = field(default_factory=list)
+
+        # Observation entries and reward terms from your own code, without editing the environment
+        # classes: {"name", "size", "function"} and {"name", "weight", "function"}, with the
+        # function as "module:function". See docs/reinforcement-learning/07_extension-hooks.md.
+        extra_observations: list[dict] = field(default_factory=list)
+        extra_rewards: list[dict] = field(default_factory=list)
 
         # A10 compose pipeline. When both msk_key and device_key are set, the
         # model is composed via myoassist_utils.compose.compose_env_model(...)

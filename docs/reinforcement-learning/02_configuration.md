@@ -253,6 +253,7 @@ These parameters are provided as a list of dictionaries, where each dictionary r
 
 - [Terrains](https://myoassist.neumove.org/modeling/terrains/) - Terrain generation and configuration
 - [Network Index Handler](04_network-index-handler.md) - Network indexing information and structure
+- [Extension Hooks](07_extension-hooks.md) - Observations, reward terms and environment classes from your own code
 
 ## Example Configuration
 

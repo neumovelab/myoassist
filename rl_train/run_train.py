@@ -20,7 +20,6 @@ for _thread_var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"
     os.environ.setdefault(_thread_var, _MYOASSIST_THREADS)
 
 import numpy as np  # noqa: E402  -- must follow the thread-pool caps above
-import rl_train.train.train_configs.config as myoassist_config  # noqa: E402
 import rl_train.utils.train_log_handler as train_log_handler  # noqa: E402
 from rl_train.utils.data_types import DictionableDataclass  # noqa: E402
 import json  # noqa: E402
@@ -138,14 +137,12 @@ if __name__ == "__main__":
     if args.config_file_path is None:
         raise ValueError("config_file_path is required")
 
-    default_config = EnvironmentHandler.get_session_config_from_path(
-        args.config_file_path, myoassist_config.TrainSessionConfigBase
-    )
-    DictionableDataclass.add_arguments(default_config, parser, prefix="config.")
-    args = parser.parse_args()
-
-    config_type = EnvironmentHandler.get_config_type_from_session_id(default_config.env_params.env_id)
+    with open(args.config_file_path, "r") as config_file:
+        env_id = json.load(config_file)["env_params"]["env_id"]
+    config_type = EnvironmentHandler.get_config_type_from_session_id(env_id)
     config = EnvironmentHandler.get_session_config_from_path(args.config_file_path, config_type)
+    DictionableDataclass.add_arguments(config, parser, prefix="config.")
+    args = parser.parse_args()
 
     DictionableDataclass.set_from_args(config, args, prefix="config.")
 

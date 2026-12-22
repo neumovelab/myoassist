@@ -41,6 +41,7 @@ The agent outputs actions that control:
 ## Key Features
 
 - **Multi-Actor Support**: Separate networks for human muscles and exoskeleton actuators (see [Network Index Handler](04_network-index-handler.md)).
+- **Extension Hooks**: Add observations, reward terms and environment classes from your own code (see [Extension Hooks](07_extension-hooks.md)).
 - **Variable Terrain**: Train on flat, sloped, rough, or tiled terrain, defined by [Terrains](https://myoassist.neumove.org/modeling/terrains/).
 - **Reference Motion Imitation**: Optional imitation reward using ground-truth gait trajectories.
 - **Realtime Evaluation**: Run policies in realtime with `--flag_realtime_evaluate`.

@@ -107,6 +107,8 @@ class ImitationCustomLearningCallback(BaseCustomLearningCallback):
 
 
 class MyoAssistLegImitation(MyoAssistLegBase):
+    SESSION_CONFIG_TYPE = ImitationTrainSessionConfig
+
     # Standing-height excess above which the reference's pelvis height is corrected for the
     # device's under-foot thickness. Measured: devices that add nothing under the foot sit within
     # 1 cm of the reference, STRIDE_L2's sole pads put it 5.5 cm above it.

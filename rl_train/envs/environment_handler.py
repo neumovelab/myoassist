@@ -1,19 +1,33 @@
-import numpy as np
+import importlib
 import json
+
+import numpy as np
+from gymnasium.envs.registration import load_env_creator
 from stable_baselines3.common.vec_env import SubprocVecEnv
 from myosuite.utils import gym
 from rl_train.utils.data_types import DictionableDataclass
 from rl_train.train.train_configs.config import TrainSessionConfigBase
 
 
-# Env ids whose policy drives the device's non-muscle actuators (HumanExoActorCriticPolicy).
-# Every other env id selects the muscle-only HumanActorCriticPolicy. Single source of truth
-# for both the policy switch in get_stable_baselines3_model and the guard below, which is
-# only correct as long as the two agree.
-_EXO_ENV_IDS = ("myoAssistLegImitationExo-v0",)
-
-
 class EnvironmentHandler:
+    @staticmethod
+    def get_env_class(env_id: str) -> type:
+        """The registered environment class of `env_id`.
+
+        `module:id` imports the module first, as in `gymnasium.make`. That is where an environment
+        defined outside this repo registers itself.
+        """
+        module, _, name = env_id.rpartition(":")
+        if module:
+            importlib.import_module(module)
+        env_class = load_env_creator(gym.spec(name).entry_point)
+        from rl_train.envs.myoassist_leg_base import MyoAssistLegBase
+
+        assert isinstance(env_class, type) and issubclass(env_class, MyoAssistLegBase), (
+            f"env_id {env_id!r} is not a MyoAssistLegBase environment: {env_class}"
+        )
+        return env_class
+
     @staticmethod
     def _validate_action_layout(model_xml: str, config) -> None:
         """Fail fast when a config's action layout disagrees with the composed model.
@@ -47,11 +61,11 @@ class EnvironmentHandler:
         env_id = config.env_params.env_id
         composed = f"env_id={env_id!r}, msk_key={config.env_params.msk_key!r}, device_key={config.env_params.device_key!r}"
 
-        if n_motor > 0 and env_id not in _EXO_ENV_IDS:
+        if n_motor > 0 and not EnvironmentHandler.get_env_class(env_id).DRIVES_DEVICE:
             raise ValueError(
                 f"Composed model has {n_motor} motor actuator(s) but {composed} selects the "
-                f"muscle-only policy, so nothing would drive them. Use an exo env id "
-                f"({', '.join(_EXO_ENV_IDS)}) or a device that adds no motor actuators."
+                f"muscle-only policy, so nothing would drive them. Use myoAssistLegImitationExo-v0, "
+                f"another environment with DRIVES_DEVICE, or a device that adds no motor actuators."
             )
 
         # Always present (config.py CustomPolicyParams), empty for a config that does not
@@ -208,21 +222,9 @@ class EnvironmentHandler:
 
         return ref_data_dict
 
-    def get_config_type_from_session_id(session_id):
-        # from rl_train.envs import myo_leg_18_reward_per_step
-        from rl_train.train.train_configs.config import TrainSessionConfigBase
-        from rl_train.train.train_configs.config_imitation import ImitationTrainSessionConfig
-        from rl_train.train.train_configs.config_imiatation_exo import ExoImitationTrainSessionConfig
-
-        # Create appropriate config based on env_id
-        print(f"session_id: {session_id}")
-        if session_id == "myoAssistLeg-v0":
-            return TrainSessionConfigBase
-        elif session_id in ["myoAssistLegImitation-v0"]:
-            return ImitationTrainSessionConfig
-        elif session_id == "myoAssistLegImitationExo-v0":
-            return ExoImitationTrainSessionConfig
-        raise ValueError(f"Invalid session id: {session_id}")
+    @staticmethod
+    def get_config_type_from_session_id(session_id: str) -> type[TrainSessionConfigBase]:
+        return EnvironmentHandler.get_env_class(session_id).SESSION_CONFIG_TYPE
 
     @staticmethod
     def get_session_config_from_path(config_path, class_type):
@@ -272,7 +274,7 @@ class EnvironmentHandler:
         from rl_train.train.policies.rl_agent_exo import HumanExoActorCriticPolicy
         from rl_train.train.policies.network_index_handler import SHARED_CRITIC, separate_critic_names
 
-        if config.env_params.env_id in _EXO_ENV_IDS:
+        if EnvironmentHandler.get_env_class(config.env_params.env_id).DRIVES_DEVICE:
             policy_class = HumanExoActorCriticPolicy
             print("Using HumanExoActorCriticPolicy")
         else:
@@ -400,6 +402,9 @@ class EnvironmentHandler:
         from myoassist_utils.compose import compose_env_model
         from rl_train.train.policies.mirror import action_permutation, observation_permutation
 
+        assert not config.env_params.extra_observations, (
+            "mirror_coef mirrors the default observation entries only; nothing says how extra_observations mirror"
+        )
         model = mujoco.MjModel.from_xml_string(
             compose_env_model(
                 config.env_params.msk_key,
