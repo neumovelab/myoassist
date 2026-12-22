@@ -293,6 +293,8 @@ class EnvironmentHandler:
                 custom_objects={"policy_class": policy_class},
                 # policy_kwargs=DictionableDataclass.to_dict(config.policy_params),
                 verbose=2,
+                # Without it the run would reuse the seed saved in the checkpoint.
+                seed=config.env_params.seed,
                 **DictionableDataclass.to_dict(config.ppo_params),
             )
             # print(f"Resetting network: {config.custom_policy_params.reset_shared_net_after_load=}, {config.custom_policy_params.reset_policy_net_after_load=}, {config.custom_policy_params.reset_value_net_after_load=}")
@@ -353,7 +355,9 @@ class EnvironmentHandler:
                 "reset_*_net_after_load is implemented for the PPO policies only"
             )
             print(f"Loading previous trained policy from {config.env_params.prev_trained_policy_path}")
-            return stable_baselines3.SAC.load(config.env_params.prev_trained_policy_path, env=env, verbose=2, **sac_kwargs)
+            return stable_baselines3.SAC.load(
+                config.env_params.prev_trained_policy_path, env=env, verbose=2, seed=config.env_params.seed, **sac_kwargs
+            )
         return stable_baselines3.SAC(
             policy="MlpPolicy",
             env=env,

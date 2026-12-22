@@ -87,7 +87,7 @@ TrainSessionConfigBase
 |-----------|-------------|---------|
 | `env_id` | Environment identifier | "myoAssistLegImitationExo-v0" |
 | `num_envs` | Number of parallel environments | 32 |
-| `seed` | Random seed | 1234 |
+| `seed` | Random seed. It fixes the whole run: network initialization, exploration, minibatch order and the episodes of every parallel environment. On the CPU the same seed gives identical returns; GPU runs are not bitwise reproducible. | 1234 |
 | `safe_height` | Safe height for fall detection | 0.7 |
 | `out_of_trajectory_threshold` | Threshold for trajectory deviation | 0.2 |
 | `flag_random_ref_index` | Randomize reference motion index | true |

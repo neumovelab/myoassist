@@ -37,12 +37,14 @@ torch.set_num_threads(int(os.environ["OMP_NUM_THREADS"]))
 
 def get_git_info():
     try:
-        commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"]).decode("ascii").strip()
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"]).decode("ascii").strip()
         branch = subprocess.check_output(["git", "rev-parse", "--abbrev-ref", "HEAD"]).decode("ascii").strip()
-        return {"commit": commit, "branch": branch}
+        # Tracked files only, like `git describe --dirty`: results and logs are always untracked.
+        dirty = bool(subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"]).strip())
+        return {"commit": commit, "branch": branch, "dirty": dirty}
     except Exception:
         # Provenance metadata only -- a run outside a git checkout still has to start.
-        return {"commit": "unknown", "branch": "unknown"}
+        return {"commit": "unknown", "branch": "unknown", "dirty": "unknown"}
 
 
 # Version information
@@ -53,8 +55,7 @@ VERSION = {
 
 
 def ppo_evaluate_with_rendering(config):
-    seed = 1234
-    np.random.seed(seed)
+    np.random.seed(config.env_params.seed)
 
     env = EnvironmentHandler.create_environment(config, is_rendering_on=True, is_evaluate_mode=True)
     model = EnvironmentHandler.get_stable_baselines3_model(config, env)
@@ -87,8 +88,7 @@ def ppo_evaluate_with_rendering(config):
 
 
 def ppo_train_with_parameters(config, train_time_step, is_rendering_on, train_log_handler):
-    seed = 1234
-    np.random.seed(seed)
+    np.random.seed(config.env_params.seed)
 
     env = EnvironmentHandler.create_environment(config, is_rendering_on)
     model = EnvironmentHandler.get_stable_baselines3_model(config, env)
