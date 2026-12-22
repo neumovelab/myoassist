@@ -39,6 +39,7 @@ Configuration files are located in `rl_train/train/train_configs/`:
 - `imitation_tutorial_22_separated_net_full_obs.json` - Same setup with full exo observation.
 - `imitation_tutorial_22_separated_net_exo_off*.json` - Same setup with the exo held at a constant command (exo off).
 - `imitation_tutorial_22_single_net.json` - Same setup with one actor and one critic for the human and the exo together.
+- `imitation_tutorial_22_separate_critics.json` - Same setup with one critic for the human and one for the exo (see [Separate Critics](04_network-index-handler.md#separate-critics)).
 - `imitation_tutorial_22_sac.json` - Same task trained with SAC instead of PPO.
 - `test.json` - Minimal config for the quick training test (see [Reinforcement Learning](index.md#2-quick-training-test)).
 - `device_sweep/` - Eight configs, one per bilateral exo, for the per-device sweep.
