@@ -25,6 +25,7 @@ sys.path.insert(0, current_dir)  # optim/, for optim_utils / config / cost_funct
 # Imports
 from optim_utils.tracker import OptimizationTracker
 from optim_utils.bounds import get_bounds
+from optim_utils.config_parser import find_training_config
 from optim_utils.plotting import create_combined_plot
 from config import initParser, get_optimization_type, create_environment_dict, resolve_env_spec
 from cost_functions.walk_cost import func_Walk_FitCost
@@ -81,29 +82,20 @@ def main():
     config_name = os.path.basename(input_args.save_path) if input_args.save_path is not None else f"debug_{date_time_str}"
 
     cwd = os.getcwd()
-    potential_configs = [
-        os.path.join(cwd, "training_configs", f"{config_name}.bat"),  # From current directory (optim/)
-        os.path.join(cwd, "..", "training_configs", f"{config_name}.bat"),  # One level up
-        os.path.join(
-            cwd, "..", "..", "myoassist_reflex", "optim", "training_configs", f"{config_name}.bat"
-        ),  # From project root
+    config_dirs = [
+        os.path.join(cwd, "training_configs"),  # From current directory (optim/)
+        os.path.join(cwd, "..", "training_configs"),  # One level up
+        os.path.join(cwd, "..", "..", "myoassist_reflex", "optim", "training_configs"),  # From project root
     ]
 
-    if len(sys.argv) > 0 and sys.argv[0].endswith(".bat"):
-        potential_configs.insert(0, sys.argv[0])
-
-    config_found = False
-    for potential_config in potential_configs:
-        if os.path.exists(potential_config):
-            config_copy_path = os.path.join(save_path, f"{config_name}_{date_time_str}.bat")
-            shutil.copy2(potential_config, config_copy_path)
-            print(f"Saved configuration file to: {config_copy_path}")
-            config_found = True
-            break
-
-    if not config_found:
-        print(f"Note: Could not copy configuration file {config_name}.bat to save_path. Config name must match save_path.")
-        print(f"Searched in: {[os.path.dirname(p) for p in potential_configs]}")
+    config_file = find_training_config(config_name, config_dirs)
+    if config_file is not None:
+        config_copy_path = os.path.join(save_path, f"{config_name}_{date_time_str}{os.path.splitext(config_file)[1]}")
+        shutil.copy2(config_file, config_copy_path)
+        print(f"Saved configuration file to: {config_copy_path}")
+    else:
+        print(f"Note: Could not copy configuration file {config_name}.sh/.bat to save_path. Config name must match save_path.")
+        print(f"Searched in: {config_dirs}")
 
     convert = str(input_args.tgt_vel).replace(".", "_")
     suffix = optim_type
