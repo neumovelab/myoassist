@@ -7,6 +7,7 @@ during optimization.
 """
 
 import re
+import shlex
 import os
 from typing import Dict, Any, Tuple
 import numpy as np
@@ -72,7 +73,8 @@ def parse_bat_config(bat_file_path: str) -> Dict[str, Any]:
             "--max_torque": (r"--max_torque\s+([\d.]+)", float),
             "--msk": (r"--msk\s+(\S+)", str),
             "--device": (r"--device\s+(\S+)", str),
-            "--terrain": (r"--terrain\s+(\S+)", str),
+            # quoted as a whole: an inline JSON config or a path with spaces
+            "--terrain": (r"""--terrain\s+("(?:\\.|[^"\\])*"|'[^']*'|\S+)""", str),
             "--pose_key": (r"--pose_key\s+(\w+)", str),
             "--reflex_mode": (r"--reflex_mode\s+(\w+)", str),
             "--tgt_vel": (r"--tgt_vel\s+([\d.]+)", float),
@@ -86,6 +88,8 @@ def parse_bat_config(bat_file_path: str) -> Dict[str, Any]:
             match = re.search(pattern, content)
             if match:
                 value = type_func(match.group(1))
+                if param == "--terrain" and value[0] in "\"'":
+                    value = shlex.split(value)[0]
 
                 # Map to TestEnv parameter names
                 if param == "--sim_time":
