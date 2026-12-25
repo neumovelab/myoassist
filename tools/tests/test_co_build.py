@@ -195,3 +195,19 @@ def test_anatomics_config_replays_with_its_rom_side():
         cfg = parse_bat_config(str(REF_DIR.parents[1] / "optim" / "training_configs" / f"anatomics_rom.{ext}"))
         assert cfg["ankle_range"] == [-0.1745, 0.2618]
         assert cfg["ankle_range_side"] == "r"
+
+
+@pytest.mark.parametrize("system, expected", [("Linux", "mine.sh"), ("Windows", "mine.bat")])
+def test_train_saves_the_config_file_of_this_os(tmp_path, monkeypatch, system, expected):
+    """train.py copies this file next to the results, and run_eval reads the settings from it."""
+    from ctrl_optim.optim.optim_utils import config_parser
+
+    monkeypatch.setattr(config_parser.platform, "system", lambda: system)
+    for name in ("mine.sh", "mine.bat"):
+        (tmp_path / name).write_text("")
+    assert config_parser.find_training_config("mine", [str(tmp_path)]) == str(tmp_path / expected)
+
+    (tmp_path / expected).unlink()  # the other file type is the fallback
+    other = "mine.bat" if expected == "mine.sh" else "mine.sh"
+    assert config_parser.find_training_config("mine", [str(tmp_path)]) == str(tmp_path / other)
+    assert config_parser.find_training_config("absent", [str(tmp_path)]) is None

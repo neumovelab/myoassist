@@ -8,7 +8,8 @@ during optimization.
 
 import re
 import os
-from typing import Dict, Any, Tuple
+import platform
+from typing import Dict, Any, Optional, Tuple
 import numpy as np
 
 from myoassist_utils.env_spec import slope_deg_from_terrain
@@ -147,6 +148,27 @@ def parse_bat_config(bat_file_path: str) -> Dict[str, Any]:
 
     except Exception as e:
         raise ValueError(f"Error parsing .bat file {bat_file_path}: {str(e)}")
+
+
+def find_training_config(config_name: str, config_dirs: list) -> Optional[str]:
+    """
+    Find the .sh or .bat configuration file of a training run.
+
+    Args:
+        config_name (str): File name without the extension
+        config_dirs (list): Directories to search, in order
+
+    Returns:
+        Optional[str]: Path of the file, or None. The file type of this OS wins,
+        as in run_optim.py.
+    """
+    suffixes = [".bat", ".sh"] if platform.system() == "Windows" else [".sh", ".bat"]
+    for config_dir in config_dirs:
+        for suffix in suffixes:
+            path = os.path.join(config_dir, config_name + suffix)
+            if os.path.exists(path):
+                return path
+    return None
 
 
 def create_testenv_from_bat(bat_file_path: str, params: np.ndarray, **override_kwargs) -> Tuple[Any, Dict[str, Any]]:
