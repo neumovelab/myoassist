@@ -14,6 +14,7 @@ from ctrl_optim.optim.cost_functions import effort_costs
 from ctrl_optim.optim.cost_functions.evaluate_cost import (
     calculate_grf_cost,
     calculate_velocity_cost,
+    find_stance_feet,
     resolve_cost_weights,
 )
 from ctrl_optim.optim.cost_functions.kinematic_costs import calculate_kinematic_costs
@@ -80,6 +81,20 @@ def test_effort_is_integral_per_muscle_and_distance():
 def test_effort_full_activation_at_1_m_s_is_one():
     act = np.ones((101, 10))
     assert effort_costs.calculate_effort_cost(act, np.array([0, 100]), 2.0, 0.02) == pytest.approx(1.0)
+
+
+def test_stance_feet_are_the_striking_feet():
+    # Alternating gait: the striking foot is unloaded (in swing) before its event, the other loaded.
+    grf = np.zeros((40, 2))  # left, right (body weights)
+    grf[0:10, 1] = 1.0  # right stance; left strikes at 10
+    grf[10:20, 0] = 1.0  # left stance; right strikes at 20
+    grf[18:20, 0] = 0.5
+    grf[20:30, 1] = 1.0
+    grf[30:40, 0] = 1.0
+    angles = np.zeros((40, 7))
+    angles[:, 3] = 1.0  # the ankle angles must not decide the side
+    left, right = find_stance_feet([10, 20, 30], angles, grf)
+    assert (left, right) == ([10, 30], [20])
 
 
 def test_emg_cost_is_mean_squared_error(stride_data):
