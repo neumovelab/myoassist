@@ -262,7 +262,7 @@ def evaluateCost(
 
     # Calculate EMG profile cost
     musc_profile_cost = effort_costs.calculate_emg_profile_cost(
-        unpacked_act, one_EMG, muscles_dict, eval_ctrl_mode, index_vector
+        unpacked_act, one_EMG, muscles_dict, eval_ctrl_mode, index_vector, stride_start="l"
     )
 
     # Calculate kinematic costs (trunk_err_type selects the trunk term)

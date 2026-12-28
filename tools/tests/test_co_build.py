@@ -35,6 +35,7 @@ import pytest
 
 from ctrl_optim.ctrl.reflex.reflex_interface import myoLeg_reflex
 from ctrl_optim.optim.cost_functions.evaluate_cost import EFFORT_GROUPS, evaluateCost
+from myoassist_utils.reference_emg import load_reference_emg
 
 REF_DIR = Path(__file__).resolve().parents[2] / "ctrl_optim" / "optim" / "ref_data"
 
@@ -157,7 +158,7 @@ def test_reflex_env_builds_and_steps(case):
     # and rotation and the pelvis list and rotation) before it checks the strides. A time
     # limit equal to the rollout length makes it unpack even a rollout that fell.
     one_step = np.genfromtxt(REF_DIR / "ref_kinematics_radians.csv", delimiter=",")
-    one_emg = np.genfromtxt(REF_DIR / "ref_EMG.csv", delimiter=",")
+    one_emg = load_reference_emg()
     cost = evaluateCost(
         store, env.dt, env.mode, len(store), 0, env.muscles_dict, "Kine", one_step, one_emg, "ref_diff", 1.25, 5, 0.1, 1.5
     )

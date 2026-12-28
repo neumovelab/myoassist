@@ -29,6 +29,7 @@ from optim_utils.plotting import create_combined_plot
 from config import initParser, get_optimization_type, create_environment_dict, resolve_env_spec
 from cost_functions.walk_cost import func_Walk_FitCost
 from optim_utils.npoint_torque import calculate_npoint_torques
+from myoassist_utils.reference_emg import load_reference_emg
 
 
 def main():
@@ -124,7 +125,7 @@ def main():
         os.makedirs(outcmaes_dir)
 
     one_step = np.genfromtxt(open(os.path.join(home_path, "ref_data", "ref_kinematics_radians.csv"), "rb"), delimiter=",")
-    one_EMG = np.genfromtxt(open(os.path.join(home_path, "ref_data", "ref_EMG.csv"), "rb"), delimiter=",")
+    one_EMG = load_reference_emg()
 
     env_dict = create_environment_dict(input_args)
 

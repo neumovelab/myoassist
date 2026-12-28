@@ -107,6 +107,22 @@ def test_emg_cost_is_mean_squared_error(stride_data):
     assert cost == pytest.approx((0.3**2 + 0.2**2) / 2)  # mean of the SOL and TA groups
 
 
+def test_emg_cost_scores_each_leg_in_its_own_phase():
+    # Strides from left heel strike: the left leg follows the reference as is, the right leg
+    # half a cycle later. Activations that do exactly that cost (almost) nothing.
+    n_strides, stride = 3, 100
+    iv = np.arange(0, 2 * n_strides + 1) * (stride // 2)
+    ref = np.zeros((100, 11))
+    ref[:, 8] = 0.4 + 0.4 * np.cos(2 * np.pi * np.arange(100) / 100)  # GAS
+    left = np.tile(ref[:, 8], n_strides + 1)
+    muscles_dict = {"l_leg": {"GAS": [0]}, "r_leg": {"GAS": [1]}}
+    own_phase = np.c_[left, np.roll(left, 50)]
+    assert effort_costs.calculate_emg_profile_cost(own_phase, ref, muscles_dict, "2D", iv) < 1e-3
+    # Both legs in the left leg's phase: the right leg is scored against its own (shifted) curve.
+    same_phase = np.c_[left, left]
+    assert effort_costs.calculate_emg_profile_cost(same_phase, ref, muscles_dict, "2D", iv) == pytest.approx(0.16, rel=0.02)
+
+
 def test_joint_limit_cost_layout():
     """Columns are hip, knee, ankle, each left then right, as evaluateCost fills them."""
     dt, D, mass, L = 0.02, 2.0, 80.0, 0.8
