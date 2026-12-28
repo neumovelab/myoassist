@@ -56,14 +56,10 @@ def device_equalities(model: mujoco.MjModel) -> np.ndarray:
 def _residual_and_jacobian(model, data, eq_ids):
     mujoco.mj_fwdPosition(model, data)
     nefc = data.nefc
-    rows = np.flatnonzero(
-        (data.efc_type[:nefc] == mujoco.mjtConstraint.mjCNSTR_EQUALITY) & np.isin(data.efc_id[:nefc], eq_ids)
-    )
+    rows = np.flatnonzero((data.efc_type[:nefc] == mujoco.mjtConstraint.mjCNSTR_EQUALITY) & np.isin(data.efc_id[:nefc], eq_ids))
     if mujoco.mj_isSparse(model):
         jacobian = np.zeros((nefc, model.nv))
-        mujoco.mju_sparse2dense(
-            jacobian, data.efc_J, data.efc_J_rownnz[:nefc], data.efc_J_rowadr[:nefc], data.efc_J_colind
-        )
+        mujoco.mju_sparse2dense(jacobian, data.efc_J, data.efc_J_rownnz[:nefc], data.efc_J_rowadr[:nefc], data.efc_J_colind)
     else:
         jacobian = data.efc_J[: nefc * model.nv].reshape(nefc, model.nv)
     return data.efc_pos[rows].copy(), jacobian[rows].copy()
@@ -88,8 +84,7 @@ def place_device_on_equalities(model: mujoco.MjModel, data: mujoco.MjData, dofs=
     worst = float(np.max(np.abs(residual), initial=0.0))
     if worst >= MAX_RESIDUAL:
         raise RuntimeError(
-            f"the device equality constraints cannot close at this pose: residual {worst:.3g} after "
-            f"{MAX_ITERATIONS} iterations"
+            f"the device equality constraints cannot close at this pose: residual {worst:.3g} after {MAX_ITERATIONS} iterations"
         )
     correction = np.zeros(model.nv)
     correction[dofs] = -np.linalg.lstsq(jacobian[:, dofs], jacobian @ data.qvel, rcond=None)[0]
