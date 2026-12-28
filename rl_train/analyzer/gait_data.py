@@ -14,6 +14,55 @@ TRANSMISSION_NAMES = {
     int(mujoco.mjtTrn.mjTRN_SITE): "site",
     int(mujoco.mjtTrn.mjTRN_BODY): "body",
 }
+# Name suffixes of the body side: MSK and most devices use _r/_l, UTAnkleExo_L2 uses _dx/_sx.
+SIDE_SUFFIXES = (("_r", "r"), ("_R", "r"), ("_dx", "r"), ("_l", "l"), ("_L", "l"), ("_sx", "l"))
+
+
+def name_side(name: str):
+    """'r' or 'l' from a name's side suffix, or None."""
+    for suffix, side in SIDE_SUFFIXES:
+        if name.endswith(suffix):
+            return side
+    return None
+
+
+def actuator_side(model: mujoco.MjModel, idx: int):
+    """'r', 'l' or None for actuator idx: from its name, then the name of its joint or tendon,
+    then the bodies it acts on and their parents. The prosthesis actuators carry no side in
+    their name (osl_ankle_torque_actuator), but their joints do."""
+    side = name_side(model.actuator(idx).name)
+    if side:
+        return side
+    trn, tid = int(model.actuator_trntype[idx]), int(model.actuator_trnid[idx, 0])
+    bodies = []
+    if trn in (mujoco.mjtTrn.mjTRN_JOINT, mujoco.mjtTrn.mjTRN_JOINTINPARENT):
+        side = name_side(model.joint(tid).name)
+        bodies = [int(model.jnt_bodyid[tid])]
+    elif trn == mujoco.mjtTrn.mjTRN_TENDON:
+        side = name_side(model.tendon(tid).name)
+        for w in range(model.tendon_adr[tid], model.tendon_adr[tid] + model.tendon_num[tid]):
+            if model.wrap_type[w] == mujoco.mjtWrap.mjWRAP_SITE:
+                bodies.append(int(model.site_bodyid[model.wrap_objid[w]]))
+            elif model.wrap_type[w] in (mujoco.mjtWrap.mjWRAP_SPHERE, mujoco.mjtWrap.mjWRAP_CYLINDER):
+                bodies.append(int(model.geom_bodyid[model.wrap_objid[w]]))
+    elif trn == mujoco.mjtTrn.mjTRN_SITE:
+        bodies = [int(model.site_bodyid[tid])]
+    elif trn == mujoco.mjtTrn.mjTRN_BODY:
+        bodies = [tid]
+    for body in bodies:
+        while side is None and body > 0:
+            side = name_side(model.body(body).name)
+            body = int(model.body_parentid[body])
+        if side:
+            break
+    return side
+
+
+def is_muscle(model: mujoco.MjModel, idx: int) -> bool:
+    return (
+        int(model.actuator_gaintype[idx]) == mujoco.mjtGain.mjGAIN_MUSCLE
+        or int(model.actuator_dyntype[idx]) == mujoco.mjtDyn.mjDYN_MUSCLE
+    )
 
 
 class GaitData:
@@ -54,13 +103,16 @@ class GaitData:
 
         self.metadata["data_length"] += 1
         if "actuator_info" not in self.metadata:
-            # Static per-actuator facts the reports need for units and sign.
+            # Static per-actuator facts the reports need: muscle or device, body side, units, sign.
+            model = getattr(mj_model, "ptr", mj_model)  # the native MjModel under the dm_control wrapper
             self.metadata["actuator_info"] = {
-                mj_model.actuator(idx).name: {
-                    "transmission": TRANSMISSION_NAMES.get(int(mj_model.actuator(idx).trntype[0]), "other"),
-                    "ctrlrange": [float(v) for v in mj_model.actuator(idx).ctrlrange],
+                model.actuator(idx).name: {
+                    "transmission": TRANSMISSION_NAMES.get(int(model.actuator_trntype[idx]), "other"),
+                    "ctrlrange": [float(v) for v in model.actuator_ctrlrange[idx]],
+                    "muscle": is_muscle(model, idx),
+                    "side": actuator_side(model, idx),
                 }
-                for idx in range(mj_model.nu)
+                for idx in range(model.nu)
             }
 
         # for idx in range(mj_model.na):
