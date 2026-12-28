@@ -373,6 +373,7 @@ class myoLeg_reflex(object):
         self.adjust_initial_pose_cmaes()
         self.adjust_model_height()
         self._apply_rom_clamp()
+        self._place_device()
 
         if self.delayed:
             # Make one single timestep to obtain the joint velocities after reset.
@@ -429,6 +430,15 @@ class myoLeg_reflex(object):
         with no biological ankle (a prosthesis) is skipped by clamp_joint_rom."""
         sides = ("r", "l") if self.ankle_range_side == "both" else (self.ankle_range_side,)
         return tuple(f"ankle_angle_{side}" for side in sides)
+
+    def _place_device(self):
+        """Close the device's equality constraints at the reset pose (see ctrl/device_equalities.py)."""
+        from ctrl_optim.ctrl.device_equalities import device_dofs, device_equalities, place_device_on_equalities
+
+        model, data = self.env.sim.model.ptr, self.env.sim.data.ptr
+        if not hasattr(self, "_device_eq"):
+            self._device_eq = (device_dofs(model), device_equalities(model))
+        place_device_on_equalities(model, data, *self._device_eq)
 
     def _apply_rom_clamp(self):
         """Hard-clamp the selected ankle(s) into the configured ROM after a physics

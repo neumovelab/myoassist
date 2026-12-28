@@ -226,3 +226,55 @@ def test_gain_set_2_at_ones_is_set_1_at_the_retuned_values():
         a.run_reflex_step_Cost()
         b.run_reflex_step_Cost()
     np.testing.assert_allclose(np.asarray(a.env.sim.data.qpos), np.asarray(b.env.sim.data.qpos), atol=1e-9)
+
+
+# Devices whose DOFs equality constraints tie to the human (all others have none, so the reset
+# projection leaves them as they were).
+TIED_DEVICES = ["Hippo_L1", "STRIDE_L2", "UTAnkleExo_L2"]
+POSE_JOINTS = ("pelvis_tx", "pelvis_ty", "pelvis_tilt", "hip_flexion_r", "hip_flexion_l", "knee_angle_r",
+               "knee_angle_l", "ankle_angle_r", "ankle_angle_l")  # fmt: skip
+
+
+def _reset_env(device, place=True, monkeypatch=None):
+    if not place:
+        monkeypatch.setattr(myoLeg_reflex, "_place_device", lambda self: None)
+    env = myoLeg_reflex(
+        sim_time=1, control_params=np.ones(77), mode="2D", init_pose="walk_left", delayed=False, slope_deg=0,
+        msk_key="myolegs22", device_key=device, leg_model="22", exo_bool=False,
+    )  # fmt: skip
+    env.reset()
+    if not place:
+        monkeypatch.undo()
+    return env
+
+
+@pytest.mark.parametrize("device", TIED_DEVICES)
+def test_reset_puts_the_device_on_its_equalities(device, monkeypatch):
+    from ctrl_optim.ctrl import device_equalities as de
+
+    env = _reset_env(device)
+    model, data = env.env.sim.model.ptr, env.env.sim.data.ptr
+    eq_ids = de.device_equalities(model)
+    assert len(eq_ids) and len(de.device_dofs(model))
+    residual, jacobian = de._residual_and_jacobian(model, data, eq_ids)
+    assert np.max(np.abs(residual)) < de.MAX_RESIDUAL
+    assert np.max(np.abs(jacobian @ data.qvel)) < 1e-9, "the device velocity is not on the constraint tangent"
+    # Before the projection the device started millimetres off (UT 57 mm at ones).
+    unplaced = _reset_env(device, place=False, monkeypatch=monkeypatch)
+    r0, _ = de._residual_and_jacobian(unplaced.env.sim.model.ptr, unplaced.env.sim.data.ptr, eq_ids)
+    assert np.max(np.abs(r0)) > 1e-3
+    # The human pose is the reset's: the projection moves device DOFs only.
+    for name in POSE_JOINTS:
+        assert data.joint(name).qpos[0] == unplaced.env.sim.data.ptr.joint(name).qpos[0], name
+
+
+def test_reset_projection_is_a_no_op_without_device_equalities():
+    from ctrl_optim.ctrl import device_equalities as de
+
+    env = _reset_env("Tutorial_L1")
+    model, data = env.env.sim.model.ptr, env.env.sim.data.ptr
+    assert len(de.device_equalities(model)) == 0
+    qpos, qvel = data.qpos.copy(), data.qvel.copy()
+    assert de.place_device_on_equalities(model, data) == 0.0
+    np.testing.assert_array_equal(data.qpos, qpos)
+    np.testing.assert_array_equal(data.qvel, qvel)
