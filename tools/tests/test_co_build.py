@@ -292,3 +292,30 @@ def test_floor_check_skips_only_bodies_that_cannot_touch_the_floor():
     assert env.check_pose_validity()
     bare = _reset_env("Tutorial_L1")
     assert bare._floor_checked_bodies().tolist() == list(range(2, bare.env.sim.model.nbody))
+
+
+def test_kine_musc_is_kine_plus_emg_tracking():
+    from argparse import Namespace
+
+    from ctrl_optim.optim.config.environment import get_optimization_suffix, get_optimization_type
+    from ctrl_optim.optim.cost_functions.evaluate_cost import FINAL_TERMS
+
+    flags = {k: False for k in ("effort", "effort_knee", "classic", "kinematics", "velocity", "velocity_grf",
+                                "kinematics_grf", "kinematics_grf_musc", "vel_musc", "vel_musc_grf")}  # fmt: skip
+    assert get_optimization_type(Namespace(**flags, kinematics_musc=True)) == "Kine_musc"
+    assert get_optimization_suffix("Kine_musc") == "Kine_musc"
+    assert FINAL_TERMS["Kine_musc"] == FINAL_TERMS["Kine"] + ("emg",)
+
+    env = _walk_env(np.ones(77), 2, sim_time=10)
+    store = []
+    for _ in range(env.timestep_limit):
+        cost_dict, sim_time, done = env.run_reflex_step_Cost()
+        store.append({"obj_func_out": cost_dict.copy(), "sim_time": sim_time})
+        assert not done
+    one_step = np.genfromtxt(REF_DIR / "ref_kinematics_radians.csv", delimiter=",")
+    args = (store, env.dt, env.mode, env.timestep_limit, 0, env.muscles_dict)
+    rest = (one_step, load_reference_emg(), "ref_diff", 1.25, 5, 0.125, 1.5)
+    kine = evaluateCost(*args, "Kine", *rest, eval_mode=True)
+    musc = evaluateCost(*args, "Kine_musc", *rest, eval_mode=True)
+    assert musc["EMG_Cost"] > 0
+    assert musc["Final_Cost"] == pytest.approx(kine["Final_Cost"] + musc["EMG_Cost"])

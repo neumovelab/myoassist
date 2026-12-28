@@ -33,6 +33,7 @@ FINAL_TERMS = {
     "Kine": ("effort", "kinematic", "trunk"),
     "Kine_grf": ("effort", "kinematic", "trunk", "grf"),
     "Kine_grf_musc": ("effort", "kinematic", "trunk", "grf", "emg"),
+    "Kine_musc": ("effort", "kinematic", "trunk", "emg"),
 }
 COST_TERMS = ("effort", "kinematic", "trunk", "grf", "emg", "joint_limit")
 DEFAULT_COST_WEIGHTS = {term: 1.0 for term in COST_TERMS}
@@ -315,7 +316,7 @@ def evaluateCost(
         total_cost = final_cost
     elif optim_type in ("Vel_grf", "vel_musc", "vel_musc_grf"):
         total_cost = final_cost if not (vel_bad or sym_bad) else constraint_cost
-    elif optim_type in ("Velocity", "Classic", "Kine", "Kine_grf", "Kine_grf_musc"):
+    elif optim_type in ("Velocity", "Classic", "Kine", "Kine_grf", "Kine_grf_musc", "Kine_musc"):
         passed = not (vel_bad or sym_bad or pelvis_bad)
         constraint_cost += pelvis_cost * pelvis_bad
         if optim_type == "Velocity" or not passed:

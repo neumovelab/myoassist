@@ -135,6 +135,7 @@ def initParser() -> argparse.Namespace:
     group.add_argument("-kine", "--kinematics", action="store_true", help="Flag for Kinematics optimization")
     group.add_argument("-kine_grf", "--kinematics_grf", action="store_true", help="Flag for Kinematics optimization")
     group.add_argument("-kine_grf_musc", "--kinematics_grf_musc", action="store_true", help="Flag for Kinematics optimization")
+    group.add_argument("-kine_musc", "--kinematics_musc", action="store_true", help="Kinematics and reference EMG tracking")
     group.add_argument("-vel_musc", "--vel_musc", action="store_true", help="Velocity Muscle profile")
     group.add_argument("-vel_musc_grf", "--vel_musc_grf", action="store_true", help="Vel Musc Profile GRF")
 

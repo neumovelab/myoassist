@@ -91,7 +91,7 @@ If a controller produces a valid walk that passes all constraints, it is evaluat
 | Eff_Knee | effort + joint_limit |
 | Vel_grf; vel_musc; vel_musc_grf | effort + grf + trunk; effort + emg; effort + trunk + grf + emg |
 | Classic | effort + trunk + joint_limit |
-| Kine (`-kine`); Kine_grf; Kine_grf_musc | effort + kinematic + trunk; + grf; + grf + emg |
+| Kine (`-kine`); Kine_grf; Kine_grf_musc; Kine_musc (`-kine_musc`) | effort + kinematic + trunk; + grf; + grf + emg; + emg |
 
 Each term is multiplied by its weight from `--cost_weights` (1 by default). Each term is normalized so that its value has a physical meaning (see below), so the final cost is typically below 1 and well below the constraint stage.
 
