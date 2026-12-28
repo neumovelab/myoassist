@@ -166,6 +166,12 @@ def initParser() -> argparse.Namespace:
     cmaes_group.add_argument("--maxiter", type=int, help="(int) Max iteration to run")
     cmaes_group.add_argument("--threads", type=int, help="(int) Number of threads for CMA-ES")
     cmaes_group.add_argument("--sigma_gain", type=int, help="(int) Multipliers for initial sigma value of 0.01")
+    cmaes_group.add_argument(
+        "--seed",
+        type=int,
+        default=1,
+        help="(int) CMA-ES random seed, positive (pycma reads 0 as the clock); saved in run_info.json",
+    )
 
     # Output and misc options
     output_group = parser.add_argument_group("Output and Misc Options")

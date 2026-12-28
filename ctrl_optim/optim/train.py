@@ -29,6 +29,7 @@ from optim_utils.plotting import create_combined_plot
 from config import initParser, get_optimization_type, create_environment_dict, resolve_env_spec
 from cost_functions.walk_cost import func_Walk_FitCost
 from optim_utils.npoint_torque import calculate_npoint_torques
+from optim_utils.run_info import check_cma_seed, collect_run_info, finish_run_info, write_run_info
 from myoassist_utils.reference_emg import load_reference_emg
 
 
@@ -75,6 +76,10 @@ def main():
     if not os.path.exists(save_path):
         print(f"Creating directory: {save_path}")
         os.makedirs(save_path)
+
+    cma_seed = check_cma_seed(input_args.seed)
+    run_info = collect_run_info(cma_seed, repo_root, threads=input_args.threads)
+    print(f"Saved run information to: {write_run_info(save_path, run_info)}")
 
     # Save a copy of the configuration file
     import shutil
@@ -300,6 +305,7 @@ def main():
     opts["tolfun"] = 1e-11
     opts["tolx"] = 1e-11
     opts["ftarget"] = None
+    opts["seed"] = cma_seed
     # Set output directory for CMA-ES files to the outcmaes subdirectory
     opts["verb_filenameprefix"] = os.path.join(outcmaes_dir, trial_name + "_")
 
@@ -336,6 +342,7 @@ def main():
             files_txt = [i for i in files if i.endswith(".pkl")]
 
             es = pickle.load(open(os.path.join(reoptim_path, files_txt[0]), "rb"))
+            np.random.seed(cma_seed)  # pycma samples from numpy's global generator, which a pickle does not keep
         else:
             print("Starting new optimization")
             es = cma.CMAEvolutionStrategy(params_0, sigma_0, inopts=opts)
@@ -423,6 +430,13 @@ def main():
         print(f"Optimization complete - {datetime.now()}")
         print(f"Cost of best: {np.round(es.result.fbest, 5)}")
         print(f"Cost of best in last population: {np.round(min(last_pop_costs), 5)}")
+        finish_run_info(
+            save_path,
+            run_info,
+            generations=int(es.countiter),
+            cost_best=float(es.result.fbest),
+            cost_best_last=float(min(last_pop_costs)),
+        )
 
         # Print cost details
         print("Printing out cost terms of best solutions...")
