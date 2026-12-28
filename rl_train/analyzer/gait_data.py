@@ -69,8 +69,10 @@ def attachment_constraints(model: mujoco.MjModel) -> list[dict]:
 
     Returns one dict per constraint: name (the equality name, or "<type>:<device>|<human>"), type,
     device and human object names, the equality id, the number of constraint rows, and sign: +1 if
-    the device is the first object, -1 if it is the second.
+    the device is the first object, -1 if it is the second. Takes the native model or its
+    dm_control wrapper.
     """
+    model = getattr(model, "ptr", model)
     out, seen = [], set()
     for eq in range(model.neq):
         kind = ATTACHMENT_EQ_TYPES.get(int(model.eq_type[eq]))

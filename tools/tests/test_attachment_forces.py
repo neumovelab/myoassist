@@ -83,6 +83,15 @@ def _device_contact_z(m, d, side: str) -> float:
     return total
 
 
+def test_attachments_read_through_the_dm_control_wrapper():
+    from dm_control import mujoco as dm_mujoco
+
+    from myoassist_utils.compose import compose_env_model
+
+    physics = dm_mujoco.Physics.from_xml_string(compose_env_model("myolegs22", "UTAnkleExo_L2"))
+    assert attachment_constraints(physics.model) == attachment_constraints(physics.model.ptr)
+
+
 def test_static_ut_attachments_carry_the_device_weight(tmp_path):
     from dm_control import mujoco as dm_mujoco
 
