@@ -30,7 +30,7 @@ from config import initParser, get_optimization_type, create_environment_dict, r
 from cost_functions.walk_cost import func_Walk_FitCost
 from optim_utils.npoint_torque import calculate_npoint_torques
 from optim_utils.run_info import check_cma_seed, collect_run_info, finish_run_info, write_run_info
-from ctrl_optim.ctrl.param_layout import default_start
+from ctrl_optim.ctrl.param_layout import REFLEX_GAIN_SET, params_gain_set, to_current_gain_set
 from myoassist_utils.reference_emg import load_reference_emg
 
 
@@ -147,6 +147,14 @@ def main():
         files = os.listdir(input_args.param_path)
         files_txt = [i for i in files if i.endswith("_BestLast.txt")]
         loaded_params = np.loadtxt(os.path.join(input_args.param_path, files_txt[0]))
+        # A file of reflex gain set 1 (from before the 2D retune) starts the same controller in set 2.
+        loaded_params = to_current_gain_set(
+            loaded_params,
+            params_gain_set(input_args.param_path),
+            control_mode,
+            input_args.reflex_mode in ("bilat", "amp"),
+            input_args.pose_key,
+        )
 
         # Check if we need to add exo parameters
         if input_args.musc_model in ["22", "26"] and input_args.ExoOn:
@@ -234,13 +242,11 @@ def main():
         else:
             params_0 = loaded_params  # Use loaded parameters as is
     else:
-        # Reflex and pose blocks from the default start (param_layout.default_start); the device
-        # tails start at ones and are set below.
+        # All ones: the nominal reflex gains and pose (gain set 2 retunes them in 2D, see
+        # param_layout.REFLEX_GAIN_SET); the device tails are set below.
         params_0 = np.ones(
             param_num,
         )
-        start = default_start(control_mode, input_args.reflex_mode in ("bilat", "amp"), input_args.pose_key)
-        params_0[: len(start)] = start
 
         # Set initial values for exoskeleton parameters if enabled
         if input_args.musc_model in ["22", "26"] and input_args.ExoOn:
@@ -343,6 +349,12 @@ def main():
         if input_args.pickle_path is not None:
             print("Continuing previous optimization")
             reoptim_path = input_args.pickle_path
+            if control_mode == "2D" and params_gain_set(reoptim_path) != REFLEX_GAIN_SET:
+                raise ValueError(
+                    f"{reoptim_path} holds a CMA-ES state of reflex gain set {params_gain_set(reoptim_path)}, from "
+                    f"before the 2D retune (set {REFLEX_GAIN_SET}); its search distribution cannot be continued. "
+                    "Start a new optimization from its parameters with --param_path instead."
+                )
             files = os.listdir(reoptim_path)
             files_txt = [i for i in files if i.endswith(".pkl")]
 

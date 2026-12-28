@@ -1,8 +1,8 @@
 """CO build-and-step smoke: compose + reflex_interface + planar_root, end to end.
 
 For each representative (model, device, mode, reflex_mode) case, build the reflex
-env with the hand-tuned ``np.ones`` x0 (2D runs now start from ``default_start``, see the
-last test), reset,
+env with the canonical ``np.ones`` x0 (what ``train.py`` seeds CMA-ES with; in 2D the nominal
+values of reflex gain set 2, see the last tests), reset,
 and confirm the initial pose is valid -- the ``check_pose_validity`` gate that
 ``walk_cost`` turns into the ``1.2e6`` sim-error sentinel -- then step the reflex
 controller and confirm ``qpos`` stays finite. There is no learning-quality
@@ -36,7 +36,7 @@ import pytest
 
 from ctrl_optim.ctrl.reflex.reflex_interface import myoLeg_reflex
 from ctrl_optim.optim.cost_functions.evaluate_cost import EFFORT_GROUPS, evaluateCost
-from ctrl_optim.ctrl.param_layout import default_start
+from ctrl_optim.ctrl.param_layout import RETUNED_GAINS_2D
 from myoassist_utils.reference_emg import load_reference_emg
 
 REF_DIR = Path(__file__).resolve().parents[2] / "ctrl_optim" / "optim" / "ref_data"
@@ -200,15 +200,29 @@ def test_anatomics_config_replays_with_its_rom_side():
         assert cfg["ankle_range_side"] == "r"
 
 
-def test_default_2d_start_walks():
-    # The hand-tuned ones fall at about 0.5 s on the current 22-muscle model; train.py's 2D
-    # default start must take steps, so that CMA-ES does not begin in the early-termination stage.
+def _walk_env(params, gain_set, sim_time=5):
     env = myoLeg_reflex(
-        sim_time=5, control_params=default_start("2D"), mode="2D", init_pose="walk_left", delayed=False, slope_deg=0,
+        sim_time=sim_time, control_params=params, mode="2D", init_pose="walk_left", delayed=False, slope_deg=0,
         msk_key="myolegs22", device_key="Tutorial_L1", leg_model="22", reflex_mode="uni", exo_bool=False,
+        reflex_gain_set=gain_set,
     )  # fmt: skip
-    env.reset(default_start("2D"))
+    env.reset(params)
+    return env
+
+
+def test_all_ones_walks_in_2d():
+    # Gain set 2 retunes the 2D nominal values: the hand-tuned set 1 at ones falls at about 0.5 s
+    # on the current 22-muscle model, so CMA-ES began in the early-termination stage.
+    env = _walk_env(np.ones(77), 2)
     assert env.check_pose_validity()
     for _ in range(env.timestep_limit):
         _, t, done = env.run_reflex_step_Cost()
-        assert not done, f"the default 2D start fell at {t:.2f} s"
+        assert not done, f"the 2D nominal values fell at {t:.2f} s"
+
+
+def test_gain_set_2_at_ones_is_set_1_at_the_retuned_values():
+    a, b = _walk_env(np.ones(77), 2, sim_time=1), _walk_env(np.loadtxt(RETUNED_GAINS_2D), 1, sim_time=1)
+    for _ in range(a.timestep_limit):
+        a.run_reflex_step_Cost()
+        b.run_reflex_step_Cost()
+    np.testing.assert_allclose(np.asarray(a.env.sim.data.qpos), np.asarray(b.env.sim.data.qpos), atol=1e-9)

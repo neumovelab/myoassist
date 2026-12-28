@@ -16,6 +16,8 @@ from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any, Dict, Optional
 
+from ctrl_optim.ctrl.param_layout import REFLEX_GAIN_SET
+
 RUN_INFO = "run_info.json"
 PACKAGES = ("MyoAssist", "assist-sim", "myo-sim", "myoassist-terrains", "MyoSuite", "mujoco", "cma", "numpy")
 
@@ -47,6 +49,7 @@ def collect_run_info(seed: int, repo_root: str, threads: Optional[int] = None) -
     modified = _git(repo_root, "status", "--porcelain", "--untracked-files=no")
     return {
         "cma_seed": seed,
+        "reflex_gain_set": REFLEX_GAIN_SET,
         "command": [os.path.basename(sys.executable), *sys.argv],
         "git_commit": _git(repo_root, "rev-parse", "HEAD"),
         "git_modified": None if modified is None else [line for line in modified.splitlines() if line],

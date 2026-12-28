@@ -68,7 +68,7 @@ This will display a list of all available configuration files in the `optim/trai
 
 The configuration files in `optim/training_configs/` hold the command-line arguments for the `train.py` script. `run_optim.py` runs the file from `ctrl_optim/optim/`. The `.bat` and `.sh` files hold the same arguments, with different line-continuation syntax.
 
-The shipped `tutorial` configuration starts from the default initial parameters. A new 2D (22-muscle) optimization without `--param_path` starts its reflex and pose parameters from `ctrl_optim/ctrl/reflex/default_start_2D.txt`, which walks on the current model; the original hand-tuned set (all ones), which falls within the first second, is still the start of 3D optimizations. The configuration uses 32 candidates per generation on 32 processes; on a smaller computer, decrease `--popsize` and `--threads`. Its result is in `results/optim_results/tutorial_example`.
+The shipped `tutorial` configuration starts from the default initial parameters. A new optimization without `--param_path` starts at all ones: the nominal reflex gains and initial pose. In 2D (22-muscle model) these are reflex gain set 2, retuned for the current model (`ctrl_optim/ctrl/reflex/retuned_gains_2D.txt`); the original hand-tuned set 1, which falls within the first second, remains the 3D nominal. Each result records its gain set in `run_info.json`. Parameter files from before the retune (no gain set recorded) replay with set 1, and `--param_path` converts them to set 2. The configuration uses 32 candidates per generation on 32 processes; on a smaller computer, decrease `--popsize` and `--threads`. Its result is in `results/optim_results/tutorial_example`.
 
 **Example `tutorial.bat`:**
 ```batch

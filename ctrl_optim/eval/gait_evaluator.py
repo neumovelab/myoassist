@@ -9,11 +9,13 @@ behavior consistent with the rest of the project.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
 
+from ctrl_optim.ctrl.param_layout import params_gain_set
 from ctrl_optim.ctrl.reflex.reflex_interface import myoLeg_reflex
 from ctrl_optim.eval.camera_setup import CameraConfig, CameraController
 from rl_train.analyzer.gait_data import GaitData
@@ -72,6 +74,8 @@ class CtrlOptimGaitEvaluator:
     def run(self, video_path: Optional[str] = None) -> tuple[GaitData, Optional[np.ndarray]]:
         cfg = self.config
         params = np.loadtxt(cfg.param_file)
+        # Replay in the reflex gain set the parameters were optimized with (run_info.json).
+        gain_set = params_gain_set(os.path.dirname(os.path.abspath(cfg.param_file)))
 
         env = myoLeg_reflex(
             sim_time=cfg.sim_time,
@@ -93,6 +97,7 @@ class CtrlOptimGaitEvaluator:
             ankle_range=cfg.ankle_range,
             ankle_range_side=cfg.ankle_range_side,
             optimize_impedance=cfg.optimize_impedance,
+            reflex_gain_set=gain_set,
         )
         env.reset()
 

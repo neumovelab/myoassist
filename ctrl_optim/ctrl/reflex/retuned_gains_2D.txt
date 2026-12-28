@@ -1,10 +1,13 @@
-# Default CMA-ES start of the 2D reflex controller (22-muscle model): 51 reflex parameters, then the
-# 26 pose parameters (8 joint angles and pelvis velocity, 18 initial activations) of the walk_left pose.
-# Each value multiplies the nominal gain or angle step of set_control_params_leg / update_init_pose_param_cmaes,
-# so a vector of ones is the original hand-tuned set (C. K. Tan), which no longer walks on the myo-sim 0.2.3
-# models (falls at 0.5 s). These values are the reflex and pose parameters of the CO tutorial run
-# tutorial_1030_1455 (myolegs22 + Tutorial_L1, Kine target, 2026-10-30, BestLast). With the exo off they walk
-# the full 20 s; with the exo on at the default spline start, 9 s.
+# Retuned nominal reflex gains and initial pose of the 2D controller (22-muscle model), gain set 2:
+# 51 reflex parameters, then the 26 pose parameters (8 joint angles and pelvis velocity, 18 initial
+# activations) of the walk_left pose. The controller reads every 2D parameter as
+#   value = nominal_1 + step * (p - 1 + r),
+# with nominal_1 and step the original hand-tuned values of set_control_params_leg and
+# update_init_pose_param_cmaes (gain set 1) and r these values minus one. At p = 1 the controller
+# runs these values of gain set 1, the reflex and pose parameters of the CO tutorial run
+# tutorial_1030_1455 (myolegs22 + Tutorial_L1, Kine target, 2026-10-30, BestLast), which walk on
+# the current model; the hand-tuned set falls at 0.5 s. A unit change of p moves each value by the
+# same step as before. See param_layout.gain_shift.
 1.1819149789318144
 1.2946644629961732
 1.0731745103214985

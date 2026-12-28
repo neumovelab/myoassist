@@ -14,7 +14,7 @@ import warnings
 warnings.filterwarnings("ignore", category=UserWarning, module="gymnasium.core")
 
 from .reflex_ctrl import MyoLocoCtrl
-from ctrl_optim.ctrl.param_layout import ParamLayout
+from ctrl_optim.ctrl.param_layout import REFLEX_GAIN_SET, ParamLayout, gain_shift
 
 
 import copy
@@ -144,6 +144,7 @@ class myoLeg_reflex(object):
         ankle_range=None,
         ankle_range_side="r",
         optimize_impedance=False,
+        reflex_gain_set=REFLEX_GAIN_SET,
     ):
 
         self.dt = dt
@@ -274,6 +275,15 @@ class myoLeg_reflex(object):
             stiffness=2 if self.optimize_stiffness else 0,
             impedance=self.ProsCtrl.n_params if self.ProsCtrl is not None else 0,
         )
+        # Reflex gain set of the parameters (param_layout.REFLEX_GAIN_SET): the controller reads
+        # p + gain_shift, so that a set-1 file (from before the 2D retune) runs as it was made.
+        if reflex_gain_set not in (1, REFLEX_GAIN_SET):
+            raise ValueError(f"reflex_gain_set must be 1 or {REFLEX_GAIN_SET}, got {reflex_gain_set!r}")
+        self.reflex_gain_set = reflex_gain_set
+        self.gain_shift = np.zeros(self.layout.total)
+        if reflex_gain_set == REFLEX_GAIN_SET:
+            base_shift = gain_shift(mode, self.is_bilat, init_pose)
+            self.gain_shift[: len(base_shift)] = base_shift
         expected_params = self.layout.total
         if len(control_params) != expected_params:
             raise ValueError(
@@ -283,7 +293,7 @@ class myoLeg_reflex(object):
 
         self.CONTROL_PARAM = control_params
 
-        self.update_init_pose_param_cmaes(self.CONTROL_PARAM[self.layout.slice_pose()])
+        self.update_init_pose_param_cmaes(self._set1_params()[self.layout.slice_pose()])
 
         # Store the action space for number of muscles
         self.action_space = self.env.sim.model.nu
@@ -318,6 +328,12 @@ class myoLeg_reflex(object):
         # Accessor for LocoCtrl
         self.cp = self.ReflexCtrl.cp
 
+    def _set1_params(self) -> np.ndarray:
+        """The parameter vector in gain-set-1 terms (p + gain_shift), which the reflex and pose
+        functions read; the device tails are unshifted."""
+        params = np.asarray(self.CONTROL_PARAM, dtype=float)
+        return params + self.gain_shift if self.gain_shift.any() else params
+
     def reset(self, params=None):
         self.env.reset()
 
@@ -328,9 +344,10 @@ class myoLeg_reflex(object):
         if len(self.CONTROL_PARAM) != self.layout.total:
             raise ValueError(f"Expected {self.layout.total} parameters, got {len(self.CONTROL_PARAM)}")
 
-        pose_params = self.CONTROL_PARAM[self.layout.slice_pose()]
+        set1_params = self._set1_params()
+        pose_params = set1_params[self.layout.slice_pose()]
         self.update_init_pose_param_cmaes(pose_params)
-        reflex_params = self.CONTROL_PARAM[self.layout.slice_reflex()]
+        reflex_params = set1_params[self.layout.slice_reflex()]
 
         # Exo spline tail (empty slice when the exo is disabled)
         spline_params_values = self.CONTROL_PARAM[self.layout.slice_spline()]

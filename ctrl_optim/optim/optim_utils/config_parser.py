@@ -11,6 +11,7 @@ import os
 from typing import Dict, Any, Tuple
 import numpy as np
 
+from ctrl_optim.ctrl.param_layout import REFLEX_GAIN_SET, params_gain_set
 from myoassist_utils.env_spec import slope_deg_from_terrain
 
 
@@ -199,6 +200,7 @@ def create_testenv_from_bat(bat_file_path: str, params: np.ndarray, **override_k
             ankle_range=config.get("ankle_range"),
             ankle_range_side=config.get("ankle_range_side", "r"),
             optimize_impedance=config.get("optimize_impedance", False),
+            reflex_gain_set=config.get("reflex_gain_set", REFLEX_GAIN_SET),
         )
 
         return TestEnv, config
@@ -237,7 +239,8 @@ def load_params_and_create_testenv(
     except Exception as e:
         raise ValueError(f"Error loading parameter file {param_path}: {str(e)}")
 
-    # Create TestEnv from .bat file
+    # Create TestEnv from .bat file, in the reflex gain set the parameters were optimized with
+    override_kwargs.setdefault("reflex_gain_set", params_gain_set(results_dir))
     TestEnv, config = create_testenv_from_bat(bat_file_path, params, **override_kwargs)
 
     return TestEnv, config, params

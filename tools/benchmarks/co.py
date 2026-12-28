@@ -52,7 +52,6 @@ sys.path.insert(0, str(OPTIM))  # train.py imports optim_utils / config / cost_f
 
 # Module level, so that pool workers (which re-import this file) get the same instrumentation.
 from cost_functions.walk_cost import func_Walk_FitCost  # noqa: E402
-from ctrl_optim.ctrl.param_layout import default_start  # noqa: E402
 from ctrl_optim.ctrl.reflex.reflex_interface import myoLeg_reflex  # noqa: E402
 from myoassist_utils.reference_emg import load_reference_emg  # noqa: E402
 
@@ -124,8 +123,6 @@ def setup(msk, exo):
     control_mode = "2D" if input_args.musc_model == "22" else "3D"
     bound_start, bound_end = get_bounds(input_args.musc_model, control_mode)
     params_0 = np.ones(len(bound_start))
-    start = default_start(control_mode, input_args.reflex_mode in ("bilat", "amp"), input_args.pose_key)
-    params_0[: len(start)] = start  # train.py's default start
     if input_args.ExoOn and input_args.use_4param_spline:
         # train.py's initial spline timing. train.py applies it to 22/26 only; with its all-ones
         # spline every 80-muscle candidate fails the spline check in check_pose_validity and is
