@@ -278,3 +278,17 @@ def test_reset_projection_is_a_no_op_without_device_equalities():
     assert de.place_device_on_equalities(model, data) == 0.0
     np.testing.assert_array_equal(data.qpos, qpos)
     np.testing.assert_array_equal(data.qvel, qvel)
+
+
+def test_floor_check_skips_only_bodies_that_cannot_touch_the_floor():
+    # UTAnkleExo_L2's foot part has its frame origin on its lower edge, below the sole, and is
+    # excluded from contact with the world; checking it made every UT pose invalid (1.2e6).
+    env = _reset_env("UTAnkleExo_L2")
+    model = env.env.sim.model.ptr
+    if not any(int(sig) >> 16 == 0 for sig in model.exclude_signature):
+        pytest.skip("needs assist_sim 1.1.1 (UTAnkleExo_L2 foot part excluded from the floor)")
+    skipped = sorted(set(range(2, model.nbody)) - set(env._floor_checked_bodies().tolist()))
+    assert [model.body(b).name for b in skipped] == ["UTAnkleExo_L2_part3_dx", "UTAnkleExo_L2_part3_sx"]
+    assert env.check_pose_validity()
+    bare = _reset_env("Tutorial_L1")
+    assert bare._floor_checked_bodies().tolist() == list(range(2, bare.env.sim.model.nbody))

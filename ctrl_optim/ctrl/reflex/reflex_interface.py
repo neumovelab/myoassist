@@ -431,6 +431,16 @@ class myoLeg_reflex(object):
         sides = ("r", "l") if self.ankle_range_side == "both" else (self.ankle_range_side,)
         return tuple(f"ankle_angle_{side}" for side in sides)
 
+    def _floor_checked_bodies(self):
+        """Bodies (from index 2) whose origin check_pose_validity holds above the floor: all but
+        those excluded from contact with the world body. Cached."""
+        if not hasattr(self, "_floor_bodies"):
+            model = self.env.sim.model.ptr
+            # An exclude's signature is (body1 << 16) + body2 with body1 < body2; with the world, body2.
+            off_floor = {int(sig) for sig in model.exclude_signature if int(sig) >> 16 == 0}
+            self._floor_bodies = np.array([b for b in range(2, model.nbody) if b not in off_floor], dtype=int)
+        return self._floor_bodies
+
     def _place_device(self):
         """Close the device's equality constraints at the reset pose (see ctrl/device_equalities.py)."""
         from ctrl_optim.ctrl.device_equalities import device_dofs, device_equalities, place_device_on_equalities
@@ -1255,7 +1265,9 @@ class myoLeg_reflex(object):
         # sit within a few mm of the ground after seating, so even a valid barefoot
         # stand failed.  A small negative tolerance flags real penetration while
         # letting the feet rest on the surface.)
-        if np.any((self.env.sim.data.xpos[2:][:, 2]) - self.height_offset < -0.005):
+        # A body excluded from contact with the world cannot touch the floor, so it is not checked
+        # (UTAnkleExo_L2's foot part, whose frame origin is on its lower edge, below the sole).
+        if np.any((self.env.sim.data.xpos[self._floor_checked_bodies(), 2]) - self.height_offset < -0.005):
             is_valid = False
 
         # Ensure at least 1 foot is on the ground
