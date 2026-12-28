@@ -30,6 +30,7 @@ from config import initParser, get_optimization_type, create_environment_dict, r
 from cost_functions.walk_cost import func_Walk_FitCost
 from optim_utils.npoint_torque import calculate_npoint_torques
 from optim_utils.run_info import check_cma_seed, collect_run_info, finish_run_info, write_run_info
+from ctrl_optim.ctrl.param_layout import default_start
 from myoassist_utils.reference_emg import load_reference_emg
 
 
@@ -233,9 +234,13 @@ def main():
         else:
             params_0 = loaded_params  # Use loaded parameters as is
     else:
+        # Reflex and pose blocks from the default start (param_layout.default_start); the device
+        # tails start at ones and are set below.
         params_0 = np.ones(
             param_num,
         )
+        start = default_start(control_mode, input_args.reflex_mode in ("bilat", "amp"), input_args.pose_key)
+        params_0[: len(start)] = start
 
         # Set initial values for exoskeleton parameters if enabled
         if input_args.musc_model in ["22", "26"] and input_args.ExoOn:

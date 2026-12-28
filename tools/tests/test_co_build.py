@@ -1,7 +1,8 @@
 """CO build-and-step smoke: compose + reflex_interface + planar_root, end to end.
 
 For each representative (model, device, mode, reflex_mode) case, build the reflex
-env with the canonical ``np.ones`` x0 (what ``train.py`` seeds CMA-ES with), reset,
+env with the hand-tuned ``np.ones`` x0 (2D runs now start from ``default_start``, see the
+last test), reset,
 and confirm the initial pose is valid -- the ``check_pose_validity`` gate that
 ``walk_cost`` turns into the ``1.2e6`` sim-error sentinel -- then step the reflex
 controller and confirm ``qpos`` stays finite. There is no learning-quality
@@ -35,6 +36,7 @@ import pytest
 
 from ctrl_optim.ctrl.reflex.reflex_interface import myoLeg_reflex
 from ctrl_optim.optim.cost_functions.evaluate_cost import EFFORT_GROUPS, evaluateCost
+from ctrl_optim.ctrl.param_layout import default_start
 from myoassist_utils.reference_emg import load_reference_emg
 
 REF_DIR = Path(__file__).resolve().parents[2] / "ctrl_optim" / "optim" / "ref_data"
@@ -196,3 +198,17 @@ def test_anatomics_config_replays_with_its_rom_side():
         cfg = parse_bat_config(str(REF_DIR.parents[1] / "optim" / "training_configs" / f"anatomics_rom.{ext}"))
         assert cfg["ankle_range"] == [-0.1745, 0.2618]
         assert cfg["ankle_range_side"] == "r"
+
+
+def test_default_2d_start_walks():
+    # The hand-tuned ones fall at about 0.5 s on the current 22-muscle model; train.py's 2D
+    # default start must take steps, so that CMA-ES does not begin in the early-termination stage.
+    env = myoLeg_reflex(
+        sim_time=5, control_params=default_start("2D"), mode="2D", init_pose="walk_left", delayed=False, slope_deg=0,
+        msk_key="myolegs22", device_key="Tutorial_L1", leg_model="22", reflex_mode="uni", exo_bool=False,
+    )  # fmt: skip
+    env.reset(default_start("2D"))
+    assert env.check_pose_validity()
+    for _ in range(env.timestep_limit):
+        _, t, done = env.run_reflex_step_Cost()
+        assert not done, f"the default 2D start fell at {t:.2f} s"

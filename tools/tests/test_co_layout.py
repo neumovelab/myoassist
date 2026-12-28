@@ -10,9 +10,10 @@ became ``np.ones(N)`` instead of an error. Pure counts, milliseconds, no sim.
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
-from ctrl_optim.ctrl.param_layout import ParamLayout
+from ctrl_optim.ctrl.param_layout import DEFAULT_START_2D, ParamLayout, default_start
 from ctrl_optim.optim.optim_utils.bounds import get_bounds
 
 
@@ -83,3 +84,25 @@ def test_impedance_count_from_the_composed_model():
     assert n_params_for_env("myolegs22", "OpenSourceLeg_A_L1") == 12
     assert n_params_for_env("myolegs22", "NEUankle_L1") == 12
     assert n_params_for_env("myolegs22", "OpenSourceLeg_KA_L1") == 24
+
+
+def test_default_start_fills_the_reflex_and_pose_blocks():
+    values = np.loadtxt(DEFAULT_START_2D)
+    uni = default_start("2D")
+    np.testing.assert_array_equal(uni, values)
+    bil = default_start("2D", bilateral=True)
+    lay = ParamLayout("2D", bilateral=True)
+    assert bil.shape == (lay.base,)
+    for leg in ("r_leg", "l_leg"):
+        np.testing.assert_array_equal(bil[lay.slice_reflex_leg(leg)], values[:51])
+    np.testing.assert_array_equal(bil[lay.slice_pose()], values[51:])
+    # 3D has no walking start: the hand-tuned ones.
+    np.testing.assert_array_equal(default_start("3D"), np.ones(ParamLayout("3D").base))
+
+
+def test_default_start_mirrors_the_pose_for_walk_right():
+    left, right = default_start("2D")[51:], default_start("2D", init_pose="walk_right")[51:]
+    assert right[0] == left[0] and right[7] == left[7]  # pelvis tilt and velocity
+    assert (right[1], right[2], right[5], right[6]) == (left[2], left[1], left[6], left[5])  # hip, ankle r <-> l
+    np.testing.assert_array_equal(right[8:17], left[17:26])  # activations r <-> l
+    np.testing.assert_array_equal(default_start("2D", init_pose="stand")[51:], np.ones(26))

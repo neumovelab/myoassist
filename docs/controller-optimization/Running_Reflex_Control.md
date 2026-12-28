@@ -120,7 +120,8 @@ else:
         spline_params = 4 if config['use_4param_spline'] else (config['n_points'] * 2)
     else:
         spline_params = 0
-    control_params = np.ones(77 + spline_params)
+    # ctrl_optim.ctrl.param_layout.default_start: the 2D start (77 reflex and pose values) walks; the device tail starts at ones
+    control_params = np.concatenate([default_start("2D"), np.ones(spline_params)])
     
     env = myoLeg_reflex(sim_time=SIMULATION_TIME, control_params=control_params, **config)
     print_config_summary(config, title="Manual Configuration")

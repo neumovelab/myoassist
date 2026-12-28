@@ -35,6 +35,9 @@ The pose block and the device tails are never doubled.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
 
 # Length of MyoLocoCtrl.cp_keys actually consumed in each mode (the 2D keys are
 # the first 51; the 3D frontal-plane keys extend that to 63).
@@ -141,3 +144,37 @@ class ParamLayout:
     def slice_impedance(self) -> slice:
         start = self.base + self.spline + self.stiffness
         return slice(start, start + self.impedance)
+
+
+# The default CMA-ES start of the 2D reflex and pose blocks (see the file header): the original
+# hand-tuned set (a vector of ones) no longer walks on the current 22-muscle model.
+DEFAULT_START_2D = Path(__file__).resolve().parent / "reflex" / "default_start_2D.txt"
+# Mirror of the 2D pose block for a walk_right start: swap the right and left joint angles
+# (hip, knee, ankle) and the right and left initial activations.
+_POSE_2D_MIRROR = [0, 2, 1, 4, 3, 6, 5, 7] + [8 + i for i in range(9, 18)] + [8 + i for i in range(9)]
+
+
+def default_start(control_mode: str, bilateral: bool = False, init_pose: str = "walk_left") -> np.ndarray:
+    """CMA-ES start of the reflex and pose blocks, ``ParamLayout(control_mode, bilateral).base`` values.
+
+    2D: DEFAULT_START_2D, its reflex block on both legs when bilateral, its pose block mirrored for
+    walk_right. The pose block was found for walk_left, so another initial pose keeps the pose block at
+    ones. 3D: ones (the hand-tuned set); no walking 3D start exists yet. The device tails are not
+    included: train.py sets their starts.
+    """
+    layout = ParamLayout(control_mode, bilateral=bilateral)
+    start = np.ones(layout.base)
+    if control_mode != "2D":
+        return start
+    values = np.loadtxt(DEFAULT_START_2D)
+    n_reflex, n_pose = REFLEX_N["2D"], pose_n("2D")
+    if values.shape != (n_reflex + n_pose,):
+        raise ValueError(f"{DEFAULT_START_2D}: expected {n_reflex + n_pose} values, got {values.shape}")
+    for leg in ("r_leg", "l_leg"):
+        start[layout.slice_reflex_leg(leg)] = values[:n_reflex]
+    pose = values[n_reflex:]
+    if init_pose == "walk_left":
+        start[layout.slice_pose()] = pose
+    elif init_pose == "walk_right":
+        start[layout.slice_pose()] = pose[_POSE_2D_MIRROR]
+    return start
