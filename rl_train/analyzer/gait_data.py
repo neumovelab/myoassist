@@ -1,4 +1,6 @@
+import functools
 import json
+from pathlib import Path
 import dm_control.mujoco
 import dm_control.mujoco.wrapper
 import dm_control.mujoco.wrapper.core
@@ -16,6 +18,76 @@ TRANSMISSION_NAMES = {
 }
 # Name suffixes of the body side: MSK and most devices use _r/_l, UTAnkleExo_L2 uses _dx/_sx.
 SIDE_SUFFIXES = (("_r", "r"), ("_R", "r"), ("_dx", "r"), ("_l", "l"), ("_L", "l"), ("_sx", "l"))
+
+
+@functools.lru_cache(maxsize=1)
+def device_name_prefixes() -> tuple[str, ...]:
+    """Element-name prefixes of the assist_sim devices: "<device.name>_" of every device config in
+    the installed assist_sim (models/<Device>/*config.yaml). assist_sim names every element of a
+    device that way (its registry uses device.name as the namespace prefix); MSK names are bare."""
+    import assist_sim
+    import yaml
+
+    models = Path(assist_sim.__file__).resolve().parent / "models"
+    names = []
+    for config in sorted(models.glob("*/*config.yaml")):
+        name = ((yaml.safe_load(config.read_text(encoding="utf-8")) or {}).get("device") or {}).get("name")
+        if name:
+            names.append(f"{name}_")
+    return tuple(names)
+
+
+def is_device_name(name) -> bool:
+    return bool(name) and name.startswith(device_name_prefixes())
+
+
+# Equality types that attach a device to the human, and their constraint rows.
+ATTACHMENT_EQ_TYPES = {
+    int(mujoco.mjtEq.mjEQ_CONNECT): ("connect", 3),
+    int(mujoco.mjtEq.mjEQ_WELD): ("weld", 6),
+    int(mujoco.mjtEq.mjEQ_JOINT): ("joint", 1),
+}
+
+
+def _eq_object_names(model: mujoco.MjModel, eq: int):
+    """Names of the two objects of equality eq (bodies or sites for connect/weld, joints for joint);
+    None for the world or a missing second joint."""
+    objtype = int(model.eq_objtype[eq])
+    names = []
+    for oid in (int(model.eq_obj1id[eq]), int(model.eq_obj2id[eq])):
+        if oid < 0 or (objtype == mujoco.mjtObj.mjOBJ_BODY and oid == 0):
+            names.append(None)
+        else:
+            names.append(mujoco.mj_id2name(model, objtype, oid))
+    return names
+
+
+def attachment_constraints(model: mujoco.MjModel) -> list[dict]:
+    """The equality constraints that attach a device to the human: connect, weld and joint
+    equalities with one device object (is_device_name) and one human object. Equalities inside the device (STRIDE linkage) or inside the human (knee and muscle
+    path couplings) are left out.
+
+    Returns one dict per constraint: name (the equality name, or "<type>:<device>|<human>"), type,
+    device and human object names, the equality id, the number of constraint rows, and sign: +1 if
+    the device is the first object, -1 if it is the second.
+    """
+    out, seen = [], set()
+    for eq in range(model.neq):
+        kind = ATTACHMENT_EQ_TYPES.get(int(model.eq_type[eq]))
+        if kind is None:
+            continue
+        obj1, obj2 = _eq_object_names(model, eq)
+        dev1, dev2 = is_device_name(obj1), is_device_name(obj2)
+        if dev1 == dev2 or obj1 is None or obj2 is None:
+            continue  # inside the device, inside the human, or to the world
+        device, human, sign = (obj1, obj2, 1.0) if dev1 else (obj2, obj1, -1.0)
+        name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_EQUALITY, eq) or f"{kind[0]}:{device}|{human}"
+        while name in seen:
+            name += "+"
+        seen.add(name)
+        out.append({"name": name, "type": kind[0], "device": device, "human": human, "eq_id": eq,
+                    "rows": kind[1], "sign": sign})  # fmt: skip
+    return out
 
 
 def name_side(name: str):
@@ -85,6 +157,16 @@ class GaitData:
                 }
             },
             "target_data": {"target_velocity": []},
+            # Forces of the device-human attachment constraints (attachment_constraints), by name:
+            # {"type", "device", "human", "force": [[...] per step]}. Each value is the force that
+            # the human exerts on the device through the constraint, from MuJoCo's efc_force:
+            #   connect: 3 values, N, world frame (a connect's 3 rows are the world-frame difference
+            #            of its two anchor points, so its efc_force is the world-frame force on the
+            #            first object; the sign is flipped when the device is the second object)
+            #   weld:    6 values, the 3 above and the 3 rotational rows as MuJoCo defines them
+            #   joint:   1 value, the generalized force on the device joint (N*m for a hinge)
+            # NaN while the constraint is inactive.
+            "attachment_data": {},
         }
         self.metadata = {
             "data_length": 0,
@@ -172,10 +254,31 @@ class GaitData:
         contact_dict = self.series_data["physics_data"]["contacts"]
         contact_dict["data"].append(contacts)
 
+        self._add_attachment_forces(getattr(mj_model, "ptr", mj_model), getattr(mj_data, "ptr", mj_data))
+
         # target_data
 
         # target_velocity
         self.series_data["target_data"]["target_velocity"].append([target_velocity])
+
+    def _add_attachment_forces(self, model: mujoco.MjModel, data: mujoco.MjData) -> None:
+        """Append one step of every attachment constraint's force (see series_data)."""
+        if not hasattr(self, "_attachments"):
+            self._attachments = attachment_constraints(model)
+        attachment_data = self.series_data.setdefault("attachment_data", {})
+        nefc = data.nefc
+        equality = np.asarray(data.efc_type[:nefc]) == mujoco.mjtConstraint.mjCNSTR_EQUALITY
+        efc_id = np.asarray(data.efc_id[:nefc])
+        for att in self._attachments:
+            entry = attachment_data.setdefault(
+                att["name"], {"type": att["type"], "device": att["device"], "human": att["human"], "force": []}
+            )
+            rows = np.flatnonzero(equality & (efc_id == att["eq_id"]))
+            if len(rows) == att["rows"]:
+                force = att["sign"] * np.asarray(data.efc_force[rows], dtype=float)
+            else:
+                force = np.full(att["rows"], np.nan)  # inactive
+            entry["force"].append(force.tolist())
 
     def apply_to_env(
         self,
