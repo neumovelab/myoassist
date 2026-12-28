@@ -33,6 +33,7 @@ from ctrl_optim.optim.optim_utils.config_parser import parse_bat_config
 from myoassist_utils.eval_utils import (
     CompositeInputs,
     build_composite,
+    write_muscle_emg_metrics,
     load_cma_fitness,
 )
 from myoassist_utils.env_spec import slope_deg_from_terrain
@@ -174,6 +175,9 @@ def main():
     parser.add_argument(
         "--export-video", action="store_true", help="Record the full rollout and write rollout.mp4 to the output dir."
     )
+    parser.add_argument(
+        "--no-emg-overlay", action="store_true", help="Leave the reference EMG off the muscle activation panels."
+    )
     args = parser.parse_args()
 
     cfg_dict: dict = {}
@@ -241,7 +245,12 @@ def main():
         ),
         save_path=composite_path,
         show=not args.no_show,
+        emg_overlay=not (args.no_emg_overlay or cfg_dict.get("no_emg_overlay", False)),
     )
+
+    # 4. Activation vs the reference EMG, per right-side muscle (correlation, time above 0.9)
+    metrics_path = write_muscle_emg_metrics(gait_data, os.path.join(output_dir, "muscle_emg_metrics.csv"))
+    print(f"  Muscle activation vs reference EMG saved to {metrics_path}")
 
 
 if __name__ == "__main__":
