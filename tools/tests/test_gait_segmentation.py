@@ -41,3 +41,18 @@ def test_sensor_strides_are_kept_when_they_agree_with_hip_flexion():
     # pairs and drops the first, start-up stride.
     expected = [(s, s + TOE_OFF, s + STRIDE) for s in list(STRIKES)[1:-2]]
     assert segments == expected, f"got the hip-flexion strides {segments[:2]}..., expected the sensor strides {expected[:2]}..."
+
+
+def test_a_stance_hip_bump_does_not_overrule_the_sensor_strides():
+    # A crouched gait (UTAnkleExo_L2 in CO) adds a small hip-flexion bump in stance, half a stride
+    # after the swing peak. It cleared the fallback's absolute prominence, so the fallback
+    # counted extra strides, disagreed with the sensors, and replaced them with half strides.
+    gait = _walk()
+    t = np.arange(LENGTH)
+    hip = np.array([v[0] for v in gait.series_data["joint_data"]["hip_flexion_r"]["qpos"]])
+    hip += 0.45 * np.exp(-0.5 * (((t - (STRIKES[0] - 6) - STRIDE / 2) % STRIDE) / 3.0) ** 2)
+    gait.series_data["joint_data"]["hip_flexion_r"] = {"qpos": [[v] for v in hip]}
+    analyzer = GaitAnalyzer(gait, None, show_plot=False)
+    assert len(analyzer._hip_flexion_segments("r")) == len(STRIKES) - 1
+    expected = [(s, s + TOE_OFF, s + STRIDE) for s in list(STRIKES)[1:-2]]
+    assert analyzer.get_gait_segment_index(is_right_foot_based=True) == expected
