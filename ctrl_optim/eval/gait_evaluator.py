@@ -19,7 +19,7 @@ from ctrl_optim.ctrl.param_layout import params_gain_set
 from ctrl_optim.ctrl.reflex.reflex_interface import myoLeg_reflex
 from ctrl_optim.eval.camera_setup import CameraConfig, CameraController
 from rl_train.analyzer.gait_data import GaitData
-from myoassist_utils.video import VideoWriter, realtime_fps
+from myoassist_utils.video import VideoWriter, frame_stride, realtime_fps
 
 
 @dataclass
@@ -63,7 +63,9 @@ class CtrlOptimEvalConfig:
     show_actuators: bool = True
     # Video (streamed to the file while the rollout runs)
     export_video: bool = False
-    video_fps: Optional[float] = None  # None: real time, one frame per control step (1 / env.dt)
+    # Frame rate of the video, always played in real time: None renders every control step
+    # (1 / env.dt); a lower rate renders every k-th step, which shortens the export.
+    video_fps: Optional[float] = None
 
 
 class CtrlOptimGaitEvaluator:
@@ -121,17 +123,18 @@ class CtrlOptimGaitEvaluator:
 
         gait_data = GaitData()
         timesteps = int(cfg.sim_time / env.dt)
-        writer = None
+        writer, stride = None, 1
         if cfg.export_video and video_path is not None:
+            stride, fps = frame_stride(realtime_fps(env.dt), cfg.video_fps)
             try:
-                writer = VideoWriter(video_path, cfg.video_fps or realtime_fps(env.dt))
+                writer = VideoWriter(video_path, fps)
             except Exception as e:
                 print(f"Warning: video export failed: {e}")
 
         print(f"  Running {timesteps} timesteps...")
 
         try:
-            skeleton_frame = self._roll_out(env, cfg, camera_ctrl, gait_data, mj_model, mj_data, timesteps, writer)
+            skeleton_frame = self._roll_out(env, cfg, camera_ctrl, gait_data, mj_model, mj_data, timesteps, writer, stride)
         finally:
             if writer is not None:
                 writer.close()
@@ -145,8 +148,9 @@ class CtrlOptimGaitEvaluator:
         return gait_data, skeleton_frame
 
     @staticmethod
-    def _roll_out(env, cfg, camera_ctrl, gait_data, mj_model, mj_data, timesteps, writer) -> Optional[np.ndarray]:
-        """Step the rollout, record GaitData, stream frames to `writer`, and return the mid-rollout frame."""
+    def _roll_out(env, cfg, camera_ctrl, gait_data, mj_model, mj_data, timesteps, writer, stride=1) -> Optional[np.ndarray]:
+        """Step the rollout, record GaitData, stream every `stride`-th frame to `writer`, and return the
+        mid-rollout frame."""
         capture_at = timesteps // 2
         skeleton_frame: Optional[np.ndarray] = None
         for i in range(timesteps):
@@ -164,12 +168,13 @@ class CtrlOptimGaitEvaluator:
             # rendering — keeps `distance_traveled` continuous.
             camera_ctrl.update_camera(i, env.dt)
 
-            if i == capture_at or writer is not None:
+            to_video = writer is not None and i % stride == 0
+            if i == capture_at or to_video:
                 frame = camera_ctrl.render_frame()
                 if frame is not None:
                     if i == capture_at:
                         skeleton_frame = frame
-                    if writer is not None:
+                    if to_video:
                         writer.append(frame)
 
             if is_done:

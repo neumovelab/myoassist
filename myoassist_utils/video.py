@@ -18,6 +18,21 @@ def realtime_fps(dt: float) -> float:
     return 1.0 / dt
 
 
+def frame_stride(step_hz: float, fps: float | None = None) -> tuple[int, float]:
+    """Steps between video frames and the resulting frame rate, for a video in real time.
+
+    `fps` None keeps every step. Otherwise every k-th step is rendered, k the nearest whole
+    ratio (at least 1), and the video plays at step_hz / k: rendering is most of the export
+    time on an integrated GPU, so a lower rate is the way to a faster export.
+    """
+    if fps is None:
+        return 1, step_hz
+    if fps <= 0:
+        raise ValueError(f"video fps must be positive, got {fps}")
+    stride = max(1, round(step_hz / fps))
+    return stride, step_hz / stride
+
+
 def as_uint8(frame) -> np.ndarray:
     """An RGB frame as uint8 (a float frame in [0, 1] is scaled)."""
     arr = np.asarray(frame)

@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from myoassist_utils.video import VideoWriter, as_uint8, realtime_fps
+from myoassist_utils.video import VideoWriter, as_uint8, frame_stride, realtime_fps
 
 imageio = pytest.importorskip("imageio")
 
@@ -18,6 +18,15 @@ def test_realtime_fps_is_one_frame_per_step():
     assert realtime_fps(0.02) == pytest.approx(50.0)  # the CO reflex rollout
     with pytest.raises(ValueError):
         realtime_fps(0.0)
+
+
+def test_frame_stride_keeps_real_time():
+    assert frame_stride(50.0) == (1, 50.0)  # default: every control step
+    assert frame_stride(50.0, 25) == (2, 25.0)  # every second step, half the renders
+    assert frame_stride(50.0, 30) == (2, 25.0)  # nearest whole stride; the rate follows it
+    assert frame_stride(50.0, 100) == (1, 50.0)  # no faster than the steps
+    with pytest.raises(ValueError):
+        frame_stride(50.0, 0)
 
 
 def test_as_uint8_scales_unit_floats():
