@@ -19,6 +19,7 @@ from ctrl_optim.ctrl.param_layout import params_gain_set
 from ctrl_optim.ctrl.reflex.reflex_interface import myoLeg_reflex
 from ctrl_optim.eval.camera_setup import CameraConfig, CameraController
 from rl_train.analyzer.gait_data import GaitData
+from myoassist_utils.video import VideoWriter, realtime_fps
 
 
 @dataclass
@@ -60,9 +61,9 @@ class CtrlOptimEvalConfig:
     render_width: int = 1920
     render_height: int = 960
     show_actuators: bool = True
-    # Video
+    # Video (streamed to the file while the rollout runs)
     export_video: bool = False
-    video_fps: int = 100
+    video_fps: Optional[float] = None  # None: real time, one frame per control step (1 / env.dt)
 
 
 class CtrlOptimGaitEvaluator:
@@ -120,13 +121,34 @@ class CtrlOptimGaitEvaluator:
 
         gait_data = GaitData()
         timesteps = int(cfg.sim_time / env.dt)
-        skeleton_frame: Optional[np.ndarray] = None
-        capture_at = timesteps // 2
-        record_video = cfg.export_video and video_path is not None
-        frames: list[np.ndarray] = []
+        writer = None
+        if cfg.export_video and video_path is not None:
+            try:
+                writer = VideoWriter(video_path, cfg.video_fps or realtime_fps(env.dt))
+            except Exception as e:
+                print(f"Warning: video export failed: {e}")
 
         print(f"  Running {timesteps} timesteps...")
 
+        try:
+            skeleton_frame = self._roll_out(env, cfg, camera_ctrl, gait_data, mj_model, mj_data, timesteps, writer)
+        finally:
+            if writer is not None:
+                writer.close()
+                print(f"  Replay saved to {video_path} ({writer.frames} frames at {writer.fps:g} fps)")
+
+        try:
+            env.close() if hasattr(env, "close") else None
+        except Exception:
+            pass
+
+        return gait_data, skeleton_frame
+
+    @staticmethod
+    def _roll_out(env, cfg, camera_ctrl, gait_data, mj_model, mj_data, timesteps, writer) -> Optional[np.ndarray]:
+        """Step the rollout, record GaitData, stream frames to `writer`, and return the mid-rollout frame."""
+        capture_at = timesteps // 2
+        skeleton_frame: Optional[np.ndarray] = None
         for i in range(timesteps):
             _, _, is_done = env.run_reflex_step_Cost()
 
@@ -142,41 +164,17 @@ class CtrlOptimGaitEvaluator:
             # rendering — keeps `distance_traveled` continuous.
             camera_ctrl.update_camera(i, env.dt)
 
-            if i == capture_at or record_video:
+            if i == capture_at or writer is not None:
                 frame = camera_ctrl.render_frame()
                 if frame is not None:
                     if i == capture_at:
                         skeleton_frame = frame
-                    if record_video:
-                        frames.append(frame)
+                    if writer is not None:
+                        writer.append(frame)
 
             if is_done:
                 print(f"  Simulation terminated early at timestep {i}")
                 if skeleton_frame is None:
                     skeleton_frame = camera_ctrl.render_frame()
                 break
-
-        try:
-            env.close() if hasattr(env, "close") else None
-        except Exception:
-            pass
-
-        if record_video and frames:
-            self._write_video(frames, video_path, cfg.video_fps)
-
-        return gait_data, skeleton_frame
-
-    @staticmethod
-    def _write_video(frames, path: str, fps: int) -> None:
-        try:
-            import imageio
-
-            with imageio.get_writer(path, fps=fps, codec="libx264", quality=9) as w:
-                for f in frames:
-                    arr = np.asarray(f)
-                    if arr.dtype != np.uint8:
-                        arr = (arr * 255).astype(np.uint8) if arr.max() <= 1.0 else arr.astype(np.uint8)
-                    w.append_data(arr)
-            print(f"  Replay saved to {path}")
-        except Exception as e:
-            print(f"Warning: video export failed: {e}")
+        return skeleton_frame

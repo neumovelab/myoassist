@@ -173,7 +173,9 @@ def main():
     parser.add_argument("--exo-bool", type=lambda v: v.lower() == "true", default=None)
     parser.add_argument("--no-show", action="store_true", help="Skip pop-out window.")
     parser.add_argument(
-        "--export-video", action="store_true", help="Record the full rollout and write rollout.mp4 to the output dir."
+        "--export-video",
+        action="store_true",
+        help="Record the full rollout and write replay.mp4 (real time) to the output dir.",
     )
     parser.add_argument(
         "--no-emg-overlay", action="store_true", help="Leave the reference EMG off the muscle activation panels."

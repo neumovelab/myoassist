@@ -134,9 +134,9 @@ This manual example is 2D. It sets `mode` to `2D` and builds 77 reflex parameter
 The script runs the simulation with frame recording for video creation:
 
 1. **Camera Setup**: Configures a free camera that follows the model's movement
-2. **High-Resolution Rendering**: 1920x1080 resolution at 100 FPS
+2. **High-Resolution Rendering**: 1920x1080, one frame per control step (50 FPS for the 20 ms reflex step), so the video plays in real time
 3. **Progress Tracking**: Shows progress bar during simulation
-4. **Frame Collection**: Captures each frame for video compilation
+4. **Streaming**: Each frame is encoded as it is rendered, so memory use does not grow with the rollout length
 
 ### Example Output
 
@@ -144,7 +144,7 @@ The script runs the simulation with frame recording for video creation:
 Outputs will be saved to: results/evaluation_outputs/run_ctrl_date_time
 Running 500 timesteps...
 Progress: |████████████████████████████████████████████████████| 100.0% (500/500)
-Video saved: simulation_regular.mp4 (1920x1080)
+Video saved: simulation_regular.mp4 (1920x1080, 50 fps)
 Video opened in new window: simulation_regular.mp4
 All outputs saved to: results/evaluation_outputs/run_ctrl_date_time
 Simulation completed successfully!

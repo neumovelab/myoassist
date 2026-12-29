@@ -425,7 +425,8 @@ class GaitEvaluatorBase:
             plt.close(fig)  # Close the figure to free up memory
         if video_library == "cv2":
             fourcc = cv2.VideoWriter_fourcc(*"mp4v")  # or 'avc1' for H.264(much more file size)
-            out = cv2.VideoWriter(output_video_path, fourcc, 30, (1920, 1080))
+            height, width = frames[0].shape[:2]
+            out = cv2.VideoWriter(output_video_path, fourcc, video_fps, (width, height))
             for frame in frames:
                 # Convert RGB to BGR before writing
                 frame_bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
