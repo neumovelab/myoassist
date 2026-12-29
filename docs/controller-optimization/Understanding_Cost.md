@@ -95,7 +95,7 @@ If a controller produces a valid walk that passes all constraints, it is evaluat
 
 Each term is multiplied by its weight from `--cost_weights` (1 by default). Each term is normalized so that its value has a physical meaning (see below), so the final cost is typically below 1 and well below the constraint stage.
 
-> **Saved results and earlier cost definitions.** The provided parameter sets in `ctrl_optim/results/` (the tutorial example and the preoptimized controllers) were optimized before the cost terms were normalized as described below. The parameters replay unchanged, because the cost does not affect the simulation, but their saved `*_Cost.txt` files and optimization-progress histories use the earlier cost scale. Run the evaluation mode (`--optim_mode evaluate`) to get their cost breakdown in the current units.
+> **Saved results and earlier cost definitions.** The preoptimized controllers in `ctrl_optim/results/preoptimized/` were optimized before the cost terms were normalized as described below. The parameters replay unchanged, because the cost does not affect the simulation, but their saved `*_Cost.txt` files use the earlier cost scale. Run the evaluation mode (`--optim_mode evaluate`) to get their cost breakdown in the current units. The tutorial example (`results/optim_results/tutorial_example`) was optimized with the current cost.
 
 ## Cost Components Explained
 
