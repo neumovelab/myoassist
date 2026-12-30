@@ -143,6 +143,8 @@ def get_optimization_type(args: argparse.Namespace) -> str:
         return "Kine_grf"
     elif args.kinematics_grf_musc:
         return "Kine_grf_musc"
+    elif args.kinematics_musc:
+        return "Kine_musc"
     elif args.vel_musc:
         return "vel_musc"
     elif args.vel_musc_grf:
@@ -171,6 +173,7 @@ def get_optimization_suffix(optim_type: str) -> str:
         "Vel_grf": "Vel_grf",
         "Kine_grf": "Kine_grf",
         "Kine_grf_musc": "Kine_grf_musc",
+        "Kine_musc": "Kine_musc",
         "vel_musc": "vel_musc",
         "vel_musc_grf": "vel_musc_grf",
     }

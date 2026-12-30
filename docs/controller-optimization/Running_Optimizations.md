@@ -68,7 +68,7 @@ This will display a list of all available configuration files in the `optim/trai
 
 The configuration files in `optim/training_configs/` hold the command-line arguments for the `train.py` script. `run_optim.py` runs the file from `ctrl_optim/optim/`. The `.bat` and `.sh` files hold the same arguments, with different line-continuation syntax.
 
-The shipped `tutorial` configuration starts from the default initial parameters. It uses 32 candidates per generation on 32 processes; on a smaller computer, decrease `--popsize` and `--threads`. Its result is in `results/optim_results/tutorial_example`.
+The shipped `tutorial` configuration starts from the default initial parameters. A new optimization without `--param_path` starts at all ones: the nominal reflex gains and initial pose. In 2D (22-muscle model) these are reflex gain set 2, retuned for the current model (`ctrl_optim/ctrl/reflex/retuned_gains_2D.txt`); the original hand-tuned set 1, which falls within the first second, remains the 3D nominal. Each result records its gain set in `run_info.json`. Parameter files from before the retune (no gain set recorded) replay with set 1, and `--param_path` converts them to set 2. The configuration uses 32 candidates per generation on 32 processes; on a smaller computer, decrease `--popsize` and `--threads`. Its cost, `-kine_musc`, tracks the reference kinematics and the reference EMG ([Understanding Cost](Understanding_Cost.md)). Its result is in `results/optim_results/tutorial_example` (1500 generations, seed 1, 32 candidates on 32 processes; `run_info.json` there records the commit, packages, and host).
 
 **Example `tutorial.bat`:**
 ```batch
@@ -85,7 +85,7 @@ python train.py ^
     --trunk_err_type ref_diff ^
     --tgt_sym_th 0.125 ^
     --tgt_grf_th 1.5 ^
-    -kine ^
+    -kine_musc ^
     --ExoOn 1 ^
     --use_4param_spline ^
     --max_torque 50.0 ^
@@ -111,7 +111,7 @@ exec "$PYTHON_CMD" -m ctrl_optim.optim.train \
     --trunk_err_type ref_diff \
     --tgt_sym_th 0.125 \
     --tgt_grf_th 1.5 \
-    -kine \
+    -kine_musc \
     --ExoOn 1 \
     --use_4param_spline \
     --max_torque 50.0 \

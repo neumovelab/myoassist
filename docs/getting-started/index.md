@@ -10,7 +10,7 @@ Before you begin, make sure you have:
 - [uv](https://docs.astral.sh/uv/) (the installer MyoAssist uses; see the virtual-environment steps below)
 - [Visual Studio Code](https://code.visualstudio.com/download) or other IDE
 
-MuJoCo installs automatically with the package. The MyoAssist install pins `mujoco>=3.4,<3.5`. The standalone sibling packages (`assist_sim`, `myoassist-terrains`) may build on a different or wider MuJoCo range; check those repositories if you install a sibling on its own.
+MuJoCo installs automatically with the package. The MyoAssist install pins `mujoco==3.4.0` and `myo-sim==0.2.3`, the versions of the MyoAssist 1 paper. The standalone sibling packages (`assist_sim`, `myoassist-terrains`) may build on a different or wider MuJoCo range; check those repositories if you install a sibling on its own.
 
 ## Installation
 

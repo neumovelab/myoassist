@@ -24,15 +24,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.collections import LineCollection
 from matplotlib.colors import LinearSegmentedColormap, Normalize
-from matplotlib.lines import Line2D
 
-from myoassist_utils.reference_emg import (
-    MUSCLE_TO_EMG_GROUP,
-    MUSCLES_WITHOUT_EMG,
-    REFERENCE_EMG_LABEL,
-    reference_emg_curve,
-)
-from rl_train.analyzer.gait_data import GaitData
+from myoassist_utils.reference_emg import LEGEND_LABEL, MUSCLE_GROUPS, reference_curve
+from rl_train.analyzer.gait_data import SIDE_SUFFIXES, GaitData, name_side
 from rl_train.analyzer.gait_analyze import GaitAnalyzer
 
 
@@ -46,7 +40,6 @@ LINE_BLACK = "#000000"
 LINE_GREY = "#666666"
 FILL_GREY = "#bbbbbb"
 REF_STYLE = dict(color=LINE_BLACK, linestyle="--", linewidth=1.0)
-EMG_STYLE = dict(color=LINE_GREY, linestyle="--", linewidth=1.2, zorder=5)
 TOE_OFF_STYLE = dict(color=LINE_BLACK, linestyle="--", linewidth=0.8, alpha=0.5)
 
 
@@ -321,7 +314,7 @@ def draw_kinetics(axes, gait_data: GaitData, norm=None, cmap=None) -> None:
 
 
 # -----------------------------------------------------------------------------
-# Panel: muscle activation grid (R leg) + Exo torque
+# Panel: muscle activation grid (R leg, with the reference EMG) + device output
 # -----------------------------------------------------------------------------
 
 # Preferred muscle ordering (matches typical RL output); any unmatched ones are appended.
@@ -338,46 +331,124 @@ MUSCLE_ORDER = [
     "tibant",
     "vasti",
 ]
+EMG_REF_STYLE = dict(color=LINE_GREY, linestyle="--", linewidth=LINE_W_REF)
 
 
-def _collect_right_actuators(gait_data: GaitData) -> list[str]:
-    names = [n for n in gait_data.series_data["actuator_data"].keys() if n.endswith("_r") or n.endswith("_R")]
+def _base_name(name: str) -> str:
+    """The actuator name without its side suffix (_r, _R, _dx, ...)."""
+    for suffix, _side in SIDE_SUFFIXES:
+        if name.endswith(suffix):
+            return name[: -len(suffix)]
+    return name
 
-    # Sort: known muscles first in order, then unknown muscles alphabetical, exo last
+
+def right_actuators(gait_data: GaitData) -> tuple[list[str], list[str]]:
+    """(muscles, devices): the right-side muscles, in MUSCLE_ORDER first, and the right-side
+    device actuators (every actuator that is not a muscle).
+
+    Uses the muscle and side flags that GaitData records in metadata["actuator_info"]. For data
+    recorded before them, a muscle is a name of reference_emg.MUSCLE_GROUPS and the side is the
+    name suffix."""
+    info = gait_data.metadata.get("actuator_info", {})
+    muscles, devices = [], []
+    for name in gait_data.series_data["actuator_data"]:
+        meta = info.get(name, {})
+        side = meta["side"] if "side" in meta else name_side(name)
+        if side != "r":
+            continue
+        muscle = meta["muscle"] if "muscle" in meta else _base_name(name) in MUSCLE_GROUPS
+        (muscles if muscle else devices).append(name)
+
     def rank(n):
-        base = n[:-2].lower()
-        if "exo" in base:
-            return (3, base)
-        if base in MUSCLE_ORDER:
-            return (1, MUSCLE_ORDER.index(base))
-        return (2, base)
+        base = _base_name(n).lower()
+        return (0, MUSCLE_ORDER.index(base), "") if base in MUSCLE_ORDER else (1, 0, base)
 
-    return sorted(names, key=rank)
+    return sorted(muscles, key=rank), sorted(devices)
+
+
+def grid_actuators(gait_data: GaitData, n_cells: int) -> tuple[list[str], list[str]]:
+    """(names, devices) for a grid of n_cells panels: the right-side muscles, then the device
+    actuators. If they do not all fit, muscles are dropped, so that every device keeps a panel."""
+    muscles, devices = right_actuators(gait_data)
+    devices = devices[:n_cells]
+    return muscles[: n_cells - len(devices)] + devices, devices
 
 
 def _device_output(gait_data: GaitData, name: str):
-    """(sign, unit) for a device actuator panel. Joint actuators output a torque (Nm),
+    """(sign, unit) for a device actuator panel. Joint actuators output a torque (N·m),
     tendon (cable) actuators a force (N). An actuator whose control range is
     non-positive is plotted negated, so that its assistance is positive."""
     info = gait_data.metadata.get("actuator_info", {}).get(name, {})
-    unit = "N" if info.get("transmission") == "tendon" else "Nm"
+    unit = "N" if info.get("transmission") == "tendon" else "N·m"
     ctrlrange = info.get("ctrlrange")
     sign = -1.0 if ctrlrange is None or ctrlrange[1] <= 0 else 1.0
     return sign, unit
 
 
-def draw_muscle_grid(axes_flat, gait_data: GaitData, n_cols: int = 4, norm=None, cmap=None, reference_emg: bool = True) -> None:
-    """axes_flat: flat iterable of Axes (>= muscles + exo). Empty axes hidden.
-    Muscle activation (`act`) on [0,1] scale; data recorded without `act` falls
-    back to the excitation |ctrl| and says so in the title. Device actuators on an
-    autoscaled torque (Nm) or cable force (N) axis.
+def _mean_activation(gait_data: GaitData, name: str, segments):
+    """Mean activation of a muscle over the strides (101 points), or None without strides."""
+    ad = gait_data.series_data["actuator_data"][name]
+    _x, mean, _std, _ = _segment_and_average(ad["act" if "act" in ad else "ctrl"], segments)
+    return None if mean is None else np.abs(mean)
+
+
+def muscle_emg_metrics(gait_data: GaitData, threshold: float = 0.9) -> list[dict]:
+    """Per right-side muscle: its EMG group, the correlation coefficient between the mean
+    activation over the strides and the reference EMG (mapped muscles only), the fraction of
+    the gait cycle with mean activation above `threshold`, and the mean and peak activation.
+    Both curves run over the report's strides, from right heel strike (101 points)."""
+    segments = _segments_r(gait_data)
+    rows = []
+    for name in right_actuators(gait_data)[0]:
+        act = _mean_activation(gait_data, name, segments)
+        group = MUSCLE_GROUPS.get(_base_name(name))
+        corr = None
+        if act is not None and group is not None:
+            corr = float(np.corrcoef(act, reference_curve(group, "r", "r", n_points=len(act)))[0, 1])
+        rows.append(
+            {
+                "muscle": _base_name(name),
+                "emg_group": group or "",
+                "corr_with_reference_emg": corr,
+                f"fraction_above_{threshold:g}": None if act is None else float(np.mean(act > threshold)),
+                "mean_activation": None if act is None else float(act.mean()),
+                "peak_activation": None if act is None else float(act.max()),
+            }
+        )
+    return rows
+
+
+def write_muscle_emg_metrics(gait_data: GaitData, path: str, threshold: float = 0.9) -> str:
+    """Write muscle_emg_metrics as CSV (empty cells for undefined values)."""
+    import csv
+
+    rows = muscle_emg_metrics(gait_data, threshold)
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]) if rows else ["muscle"])
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({k: ("" if v is None else v) for k, v in row.items()})
+    return path
+
+
+def draw_muscle_grid(
+    axes_flat, gait_data: GaitData, n_cols: int = 4, norm=None, cmap=None, emg_overlay: bool = True
+) -> Optional[plt.Line2D]:
+    """axes_flat: flat iterable of Axes. Right-side muscles first, then every right-side
+    device actuator; if they do not all fit, muscles are dropped so the devices stay. Empty
+    axes hidden.
+
+    Muscle activation (`act`) on [0,1] scale; data recorded without `act` falls back to the
+    excitation |ctrl| and says so in the title. With emg_overlay, each muscle panel also shows
+    the reference EMG of its group (myoassist_utils.reference_emg, aligned to the report's
+    right-heel-strike strides), dashed grey, or "no reference EMG". Device actuators on an
+    autoscaled torque (N·m) or cable force (N) axis.
 
     Constant speed (norm is None): mean +- SD (black). Varying (norm given): one
     trace per stride, colour-mapped by the stride's mean speed with the same
     colormap as the kinematics (unified).
 
-    With `reference_emg`, the reference EMG of the muscle is drawn on the same axis,
-    dashed grey. The strides and the EMG both start at heel strike of the right leg."""
+    Returns the line of the reference EMG (for a legend), or None if none was drawn."""
     segments = _segments_r(gait_data)
     toe_off = _toe_off_pct(gait_data, right=True)
     actuator_data = gait_data.series_data["actuator_data"]
@@ -385,7 +456,9 @@ def draw_muscle_grid(axes_flat, gait_data: GaitData, n_cols: int = 4, norm=None,
     vx = np.asarray([v[0] for v in joint_data["pelvis_tx"]["qvel"]], float)
     xg = np.linspace(0, 100, 101)
     cmap = cmap or SPEED_CMAP
-    names = _collect_right_actuators(gait_data)
+    axes_flat = list(axes_flat)
+    names, devices = grid_actuators(gait_data, len(axes_flat))
+    emg_line = None
 
     def _per_stride(values, transform):
         for start, _toe, end in segments:
@@ -400,10 +473,9 @@ def draw_muscle_grid(axes_flat, gait_data: GaitData, n_cols: int = 4, norm=None,
             continue
         name = names[i]
         ad = actuator_data[name]
-        is_exo = "exo" in name.lower()
-        if is_exo:
+        if name in devices:
             sign, unit = _device_output(gait_data, name)
-            unit_label = f"{name[:-2]} ({unit})"
+            unit_label = f"{_base_name(name)} ({unit})"
             if norm is None:
                 x, mean, std, _ = _segment_and_average(ad["force"], segments)
                 if mean is not None:
@@ -414,7 +486,7 @@ def draw_muscle_grid(axes_flat, gait_data: GaitData, n_cols: int = 4, norm=None,
                     ax.plot(xg, y, color=col, lw=0.8 * TRAJ_LW, alpha=0.85)
         else:
             key = "act" if "act" in ad else "ctrl"
-            unit_label = name[:-2] if key == "act" else f"{name[:-2]} (excitation)"
+            unit_label = _base_name(name) if key == "act" else f"{_base_name(name)} (excitation)"
             if norm is None:
                 x, mean, std, _ = _segment_and_average(ad[key], segments)
                 if mean is not None:
@@ -424,23 +496,26 @@ def draw_muscle_grid(axes_flat, gait_data: GaitData, n_cols: int = 4, norm=None,
             else:
                 for y, col in _per_stride(ad[key], np.abs):
                     ax.plot(xg, y, color=col, lw=0.8 * TRAJ_LW, alpha=0.85)
+            if emg_overlay:
+                group = MUSCLE_GROUPS.get(_base_name(name))
+                if group is not None:
+                    (emg_line,) = ax.plot(xg, reference_curve(group, "r", "r", n_points=len(xg)), **EMG_REF_STYLE)
+                else:
+                    ax.text(
+                        0.97, 0.95, "no reference EMG", transform=ax.transAxes, ha="right", va="top",
+                        fontsize=6, color=LINE_GREY,
+                    )  # fmt: skip
             ax.set_ylim(0, 1)
-            muscle = name[:-2].lower()
-            if reference_emg and muscle in MUSCLE_TO_EMG_GROUP:
-                ax.plot(xg, reference_emg_curve(muscle, len(xg)), label=REFERENCE_EMG_LABEL, **EMG_STYLE)
-            elif reference_emg and muscle in MUSCLES_WITHOUT_EMG:
-                ax.text(
-                    0.98, 0.93, "no reference EMG", ha="right", va="top", transform=ax.transAxes, color=LINE_GREY, fontsize=6
-                )
         ax.axvline(toe_off, **TOE_OFF_STYLE)
         ax.set_xlim(0, 100)
-        ax.set_title(unit_label, fontsize=8, pad=2)
+        ax.set_title(unit_label, fontsize=8 if len(unit_label) <= 24 else 6.5, pad=2)
         # Hide x-tick labels except on the bottom-most populated cell in each column
         row = i // n_cols
         col = i % n_cols
         last_row_in_col = (len(names) - 1 - col) // n_cols
         if row < last_row_in_col:
             ax.tick_params(labelbottom=False)
+    return emg_line
 
 
 # -----------------------------------------------------------------------------
@@ -529,7 +604,7 @@ def build_composite(
     fs: float = 30.0,
     cmap=None,
     mono_timeseries: bool = False,
-    reference_emg: bool = True,
+    emg_overlay: bool = True,
 ) -> plt.Figure:
     """Unified B&W composite (fixed 4-row layout).
 
@@ -541,7 +616,7 @@ def build_composite(
         right = Kinematics (R leg), one teal trace per stride shaded by stride speed
     and the Activation grid + Timeseries are velocity-colour-mapped (teal).
 
-    `reference_emg` overlays the reference EMG on the muscle activations."""
+    emg_overlay: draw the reference EMG on the muscle panels (see draw_muscle_grid)."""
     apply_style()
     if show:
         _ensure_gui_backend()
@@ -645,17 +720,14 @@ def build_composite(
     # Row 3: muscle grid (velocity-colour-mapped when varying)
     row3 = outer[2].subgridspec(nrows=n_mrows, ncols=n_mcols, hspace=0.65, wspace=0.30)
     mus_axes = [fig.add_subplot(row3[r, c]) for r in range(n_mrows) for c in range(n_mcols)]
-    draw_muscle_grid(mus_axes, inputs.gait_data, n_cols=n_mcols, norm=norm, cmap=cmap, reference_emg=reference_emg)
-    _section_header(outer[2], "Activation")
-    if reference_emg:
-        grid = outer[2].get_position(fig)
+    emg_line = draw_muscle_grid(mus_axes, inputs.gait_data, n_cols=n_mcols, norm=norm, cmap=cmap, emg_overlay=emg_overlay)
+    _section_header(outer[2], "Activation & Device Output")
+    if emg_line is not None:
+        grid_box = outer[2].get_position(fig)
         fig.legend(
-            handles=[Line2D([], [], label=REFERENCE_EMG_LABEL, **EMG_STYLE)],
-            loc="lower right",
-            bbox_to_anchor=(grid.x1, grid.y1 + 0.008),
-            borderaxespad=0,
-            frameon=False,
-        )
+            [emg_line], [LEGEND_LABEL], loc="lower right", bbox_to_anchor=(grid_box.x1, grid_box.y1 + 0.004),
+            frameon=False, fontsize=7,
+        )  # fmt: skip
 
     # Row 4: timeseries (velocity-colour-mapped when varying)
     row4 = outer[3].subgridspec(nrows=n_timeseries, ncols=1, hspace=0.12)

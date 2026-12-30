@@ -45,13 +45,13 @@ import pandas as pd
 from myoassist_utils.eval_utils import (
     JOINT_KEYS,
     REF_KEYS,
-    _collect_right_actuators,
     _device_output,
     _lowpass,
     _segment_and_average,
     _segments_r,
+    right_actuators,
 )
-from myoassist_utils.reference_emg import MUSCLE_TO_EMG_GROUP, reference_emg_curve
+from myoassist_utils.reference_emg import MUSCLE_GROUPS, muscle_group, reference_curve
 from rl_train.analyzer.gait_data import GaitData
 
 EVALUATION_SEEDS = tuple(range(101, 111))
@@ -64,7 +64,7 @@ def episode_metrics(gait_data: GaitData, reference: dict, fs: float) -> tuple[di
     series, info = gait_data.series_data, gait_data.metadata["actuator_info"]
     velocity = np.array([v[0] for v in series["joint_data"]["pelvis_tx"]["qvel"]])
     target = np.array([v[0] for v in series["target_data"]["target_velocity"]])
-    muscles = [name for name in info if info[name]["is_muscle"]]
+    muscles = [name for name in info if info[name]["muscle"]]
     metrics = {
         "steps": gait_data.metadata["data_length"],
         "completed": int(not gait_data.metadata["fell"]),
@@ -85,18 +85,19 @@ def episode_metrics(gait_data: GaitData, reference: dict, fs: float) -> tuple[di
         metrics[f"{label}_rmse_deg"] = np.rad2deg(np.sqrt(np.mean((angles - curve) ** 2)))
 
     strides = {}
-    for name in _collect_right_actuators(gait_data):
-        if info[name]["is_muscle"]:
-            muscle = name[:-2]
-            _, mean, _, strides[muscle] = _segment_and_average(series["actuator_data"][name]["act"], segments)
-            metrics[f"activation_{muscle}"] = mean.mean()
-            if muscle in MUSCLE_TO_EMG_GROUP:
-                metrics[f"emg_r_{muscle}"] = np.corrcoef(mean, reference_emg_curve(muscle))[0, 1]
-        else:
-            sign, unit = _device_output(gait_data, name)
-            _, _, _, output = _segment_and_average(series["actuator_data"][name]["force"], segments)
-            strides[f"{name}_{unit}"] = sign * output
-            metrics[f"peak_{name}_{unit}"] = strides[f"{name}_{unit}"].max(axis=1).mean()
+    muscles_r, devices_r = right_actuators(gait_data)
+    for name in muscles_r:
+        muscle = name[:-2]
+        _, mean, _, strides[muscle] = _segment_and_average(series["actuator_data"][name]["act"], segments)
+        metrics[f"activation_{muscle}"] = mean.mean()
+        if muscle_group(muscle) is not None:
+            metrics[f"emg_r_{muscle}"] = np.corrcoef(mean, reference_curve(muscle_group(muscle), n_points=101))[0, 1]
+    for name in devices_r:
+        sign, unit = _device_output(gait_data, name)
+        channel = f"{name}_{unit.replace('·', '')}"  # plain ASCII column names
+        _, _, _, output = _segment_and_average(series["actuator_data"][name]["force"], segments)
+        strides[channel] = sign * output
+        metrics[f"peak_{channel}"] = strides[channel].max(axis=1).mean()
     return metrics, strides
 
 
@@ -170,7 +171,8 @@ def summarize(episodes: pd.DataFrame) -> pd.DataFrame:
 def gait_cycle_table(training_seed: int, strides: dict) -> pd.DataFrame:
     tables = []
     for channel, values in strides.items():
-        emg = reference_emg_curve(channel) if channel in MUSCLE_TO_EMG_GROUP else np.full(101, np.nan)
+        group = MUSCLE_GROUPS.get(channel)  # None for a device and for a muscle without a reference
+        emg = np.full(101, np.nan) if group is None else reference_curve(group, n_points=101)
         tables.append(
             pd.DataFrame(
                 {

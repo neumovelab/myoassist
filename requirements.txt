@@ -6,7 +6,7 @@ termcolor
 flatten_dict
 h5py
 numpy==2.2.6
-mujoco>=3.4,<3.5
+mujoco==3.4.0
 dm-control==1.0.36
 Pillow
 pink-noise-rl
@@ -26,8 +26,9 @@ gitpython
 # `uv pip install -e <local_clone>` so local edits are picked up without reinstalling.
 
 myosuite==2.8.4
-# myo-sim 0.2.1 adds a spurious 12.87-kg chest mass (fixed in 0.2.2).
-myo-sim>=0.2.3
+# myo-sim 0.2.1 adds a spurious 12.87-kg chest mass (fixed in 0.2.2). Pinned to the version the
+# MyoAssist 1 paper uses: 0.3.0 requires mujoco>=3.11, which the uv override below would hide.
+myo-sim==0.2.3
 assist-sim>=1.1.0
 myoassist-terrains>=1.0.0
 

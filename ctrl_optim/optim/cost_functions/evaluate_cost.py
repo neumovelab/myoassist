@@ -33,6 +33,7 @@ FINAL_TERMS = {
     "Kine": ("effort", "kinematic", "trunk"),
     "Kine_grf": ("effort", "kinematic", "trunk", "grf"),
     "Kine_grf_musc": ("effort", "kinematic", "trunk", "grf", "emg"),
+    "Kine_musc": ("effort", "kinematic", "trunk", "emg"),
 }
 COST_TERMS = ("effort", "kinematic", "trunk", "grf", "emg", "joint_limit")
 DEFAULT_COST_WEIGHTS = {term: 1.0 for term in COST_TERMS}
@@ -191,7 +192,7 @@ def evaluateCost(
     ):
         return calculate_early_cost(cost_const, data_store, left_stance_foot, right_stance_foot)
 
-    # Use the last N strides for evaluation (matching original behavior)
+    # Use the last N strides for evaluation, each from left heel strike to the next
     temp_index_vector = np.sort(np.concatenate([left_stance_foot, right_stance_foot]))
 
     firstStep = left_stance_foot[-(stride_num + 1)]
@@ -262,7 +263,7 @@ def evaluateCost(
 
     # Calculate EMG profile cost
     musc_profile_cost = effort_costs.calculate_emg_profile_cost(
-        unpacked_act, one_EMG, muscles_dict, eval_ctrl_mode, index_vector
+        unpacked_act, one_EMG, muscles_dict, eval_ctrl_mode, index_vector, stride_start="l"
     )
 
     # Calculate kinematic costs (trunk_err_type selects the trunk term)
@@ -315,7 +316,7 @@ def evaluateCost(
         total_cost = final_cost
     elif optim_type in ("Vel_grf", "vel_musc", "vel_musc_grf"):
         total_cost = final_cost if not (vel_bad or sym_bad) else constraint_cost
-    elif optim_type in ("Velocity", "Classic", "Kine", "Kine_grf", "Kine_grf_musc"):
+    elif optim_type in ("Velocity", "Classic", "Kine", "Kine_grf", "Kine_grf_musc", "Kine_musc"):
         passed = not (vel_bad or sym_bad or pelvis_bad)
         constraint_cost += pelvis_cost * pelvis_bad
         if optim_type == "Velocity" or not passed:
@@ -376,9 +377,22 @@ def filter_step_indices(step_index, step_size):
 
 
 def find_stance_feet(step_index, unpacked_angles, unpacked_grf):
-    """Identify stance feet based on ankle joint angles."""
-    left_stance_foot = [idx for idx in step_index if unpacked_angles[idx, 3] < unpacked_angles[idx, 6]]
-    right_stance_foot = [idx for idx in step_index if unpacked_angles[idx, 3] > unpacked_angles[idx, 6]]
+    """Split the step events into left and right heel strikes.
+
+    A step event is a heel contact onset (reflex_interface.update_footstep). The foot that
+    strikes is the one that carried less load (unpacked_grf: left, right, in body weights) at
+    the control step before the event, since it comes out of swing. left_stance_foot holds the
+    left heel strikes, so strides from it start at left heel strike, as the reference data do.
+    unpacked_angles is not used; an earlier ankle-angle rule labeled each foot's strikes as the
+    other foot's.
+    """
+    left_stance_foot, right_stance_foot = [], []
+    for idx in step_index:
+        grf_l, grf_r = unpacked_grf[max(idx - 1, 0)]
+        if grf_l < grf_r:
+            left_stance_foot.append(idx)
+        elif grf_r < grf_l:
+            right_stance_foot.append(idx)
     return left_stance_foot, right_stance_foot
 
 

@@ -19,6 +19,7 @@ sys.path.insert(0, current_dir)
 # Import the necessary modules
 from ctrl_optim.ctrl.reflex.reflex_interface import myoLeg_reflex
 from optim.optim_utils.config_parser import load_params_and_create_testenv, print_config_summary
+from myoassist_utils.video import VideoWriter, realtime_fps
 
 
 def print_progress_bar(iteration, total, prefix="", suffix="", decimals=1, length=50, fill="█", print_end="\r"):
@@ -67,7 +68,11 @@ def main():
     LOAD_FROM_FILE = True
     notebook_dir = os.getcwd()
     PARAMS_FILE_PATH = os.path.join(
-        notebook_dir, "results", "optim_results", "tutorial_example", "myorfl_Kine_2D_1_25_2026Oct30_1455_None_BestLast.txt"
+        notebook_dir,
+        "results",
+        "optim_results",
+        "tutorial_example",
+        "myorfl_Kine_musc_2D_1_25_2026Dec28_1801_None_BestLast.txt",
     )
 
     if LOAD_FROM_FILE:
@@ -141,7 +146,10 @@ def main():
 
     # Calculate timesteps
     timesteps = int(SIMULATION_TIME / env.dt)
-    frames = []
+    # The video is written while the rollout runs, one frame per control step, so it plays in real time.
+    video_filename = "simulation_regular.mp4"
+    video_path = os.path.join(run_output_folder, video_filename)
+    writer = VideoWriter(video_path, realtime_fps(env.dt))
 
     print(f"Running {timesteps} timesteps...")
 
@@ -199,7 +207,7 @@ def main():
                 if actual_width != video_width or actual_height != video_height:
                     video_width, video_height = actual_width, actual_height
 
-        frames.append(frame)
+        writer.append(frame)
 
         # Run simulation step
         _, _, is_done = env.run_reflex_step_Cost()
@@ -210,29 +218,8 @@ def main():
 
     print_progress_bar(timesteps, timesteps, prefix="Progress:", suffix=f"({timesteps}/{timesteps})", length=30)
 
-    # Save regular video using skvideo
-    video_filename = "simulation_regular.mp4"
-    video_path = os.path.join(run_output_folder, video_filename)
-
-    try:
-        import imageio
-
-        # Convert frames to proper format
-        frames_array = np.asarray(frames)
-        if frames_array.dtype != np.uint8:
-            if frames_array.max() <= 1.0:
-                frames_array = (frames_array * 255).astype(np.uint8)
-            else:
-                frames_array = frames_array.astype(np.uint8)
-
-        # Use imageio for reliable video generation with higher quality
-        with imageio.get_writer(video_path, fps=100, codec="libx264", quality=9) as writer:
-            for frame in frames_array:
-                writer.append_data(frame)
-
-        print(f"Video saved: {os.path.basename(video_path)} ({video_width}x{video_height})")
-    except Exception as e:
-        print(f"Error: Video generation failed: {e}")
+    writer.close()
+    print(f"Video saved: {os.path.basename(video_path)} ({video_width}x{video_height}, {writer.fps:g} fps)")
 
     # Open video in new window
     open_video_in_new_window(video_path)

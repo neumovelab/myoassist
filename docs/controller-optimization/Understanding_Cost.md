@@ -91,11 +91,11 @@ If a controller produces a valid walk that passes all constraints, it is evaluat
 | Eff_Knee | effort + joint_limit |
 | Vel_grf; vel_musc; vel_musc_grf | effort + grf + trunk; effort + emg; effort + trunk + grf + emg |
 | Classic | effort + trunk + joint_limit |
-| Kine (`-kine`); Kine_grf; Kine_grf_musc | effort + kinematic + trunk; + grf; + grf + emg |
+| Kine (`-kine`); Kine_grf; Kine_grf_musc; Kine_musc (`-kine_musc`) | effort + kinematic + trunk; + grf; + grf + emg; + emg |
 
 Each term is multiplied by its weight from `--cost_weights` (1 by default). Each term is normalized so that its value has a physical meaning (see below), so the final cost is typically below 1 and well below the constraint stage.
 
-> **Saved results and earlier cost definitions.** The provided parameter sets in `ctrl_optim/results/` (the tutorial example and the preoptimized controllers) were optimized before the cost terms were normalized as described below. The parameters replay unchanged, because the cost does not affect the simulation, but their saved `*_Cost.txt` files and optimization-progress histories use the earlier cost scale. Run the evaluation mode (`--optim_mode evaluate`) to get their cost breakdown in the current units.
+> **Saved results and earlier cost definitions.** The preoptimized controllers in `ctrl_optim/results/preoptimized/` were optimized before the cost terms were normalized as described below. The parameters replay unchanged, because the cost does not affect the simulation, but their saved `*_Cost.txt` files use the earlier cost scale. Run the evaluation mode (`--optim_mode evaluate`) to get their cost breakdown in the current units. The tutorial example (`results/optim_results/tutorial_example`) was optimized with the current cost.
 
 ## Cost Components Explained
 
@@ -129,7 +129,7 @@ Penalizes the controller for relying on joint-limit torques, which represent the
 
 The squared difference between each muscle's activation and the reference EMG of its group, after each stride is resampled to 100 points. It is averaged over the samples, the strides, and the muscles of each group, then over the groups.
 
-The reference is `ctrl_optim/optim/ref_data/ref_EMG.csv`: 100 samples of the gait cycle from heel strike, for 11 muscle groups, adapted from Perry and Burnfield (2010). `myoassist_utils/reference_emg.py` loads it and documents its timing and normalization. The evaluation reports draw the same curves on the activation panels; `run_eval.py --no-reference-emg` leaves them out.
+The reference is `ctrl_optim/optim/ref_data/ref_EMG.csv`: 100 samples of the gait cycle from heel strike, for 11 muscle groups, adapted from Perry and Burnfield (2010). `myoassist_utils/reference_emg.py` loads it and documents its timing and normalization. The evaluation reports draw the same curves on the activation panels; `run_eval.py --no-emg-overlay` leaves them out.
 
 ### Symmetry Cost
 

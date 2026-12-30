@@ -53,6 +53,7 @@ sys.path.insert(0, str(OPTIM))  # train.py imports optim_utils / config / cost_f
 # Module level, so that pool workers (which re-import this file) get the same instrumentation.
 from cost_functions.walk_cost import func_Walk_FitCost  # noqa: E402
 from ctrl_optim.ctrl.reflex.reflex_interface import myoLeg_reflex  # noqa: E402
+from myoassist_utils.reference_emg import load_reference_emg  # noqa: E402
 
 CO_MSKS = ["myolegs22", "myolegs26", "myolegs"]  # ctrl_optim/optim/config/environment.py msk_to_musc
 CACHE_ENV = "MYOASSIST_CACHE_DIR"
@@ -129,7 +130,7 @@ def setup(msk, exo):
         params_0[-4:] = [0.5, 0.467, 0.90, 0.075]
     params_0 = np.clip(params_0, bound_start, bound_end)
     one_step = np.genfromtxt(OPTIM / "ref_data" / "ref_kinematics_radians.csv", delimiter=",")
-    one_EMG = np.genfromtxt(OPTIM / "ref_data" / "ref_EMG.csv", delimiter=",")
+    one_EMG = load_reference_emg()
     fargs = (
         get_optimization_type(input_args),
         one_step,

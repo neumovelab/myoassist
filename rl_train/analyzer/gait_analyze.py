@@ -137,7 +137,13 @@ class GaitAnalyzer:
         from scipy.signal import find_peaks
 
         hip = np.array([v[0] for v in self.gait_data.series_data["joint_data"][f"hip_flexion_{side_char}"]["qpos"]])
-        peaks, _ = find_peaks(hip, distance=15, prominence=0.15)
+        peaks, props = find_peaks(hip, distance=15, prominence=0.15)
+        # A crouched gait can add a stance-phase hip bump that clears the absolute prominence
+        # (UTAnkleExo_L2 CO: 0.19-0.20 rad against 1.35-1.58 rad for the swing peaks), which
+        # doubles some strides and makes the fallback overrule good sensor strides. Keep the
+        # peaks of at least half the prominence of the typical (upper-quartile) peak.
+        if len(peaks):
+            peaks = peaks[props["prominences"] >= 0.5 * np.percentile(props["prominences"], 75)]
         if len(peaks) < 3:
             return []
         stride = float(np.mean(np.diff(peaks)))

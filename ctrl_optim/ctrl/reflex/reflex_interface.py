@@ -14,7 +14,7 @@ import warnings
 warnings.filterwarnings("ignore", category=UserWarning, module="gymnasium.core")
 
 from .reflex_ctrl import MyoLocoCtrl
-from ctrl_optim.ctrl.param_layout import ParamLayout
+from ctrl_optim.ctrl.param_layout import REFLEX_GAIN_SET, ParamLayout, gain_shift
 
 
 import copy
@@ -144,6 +144,7 @@ class myoLeg_reflex(object):
         ankle_range=None,
         ankle_range_side="r",
         optimize_impedance=False,
+        reflex_gain_set=REFLEX_GAIN_SET,
     ):
 
         self.dt = dt
@@ -274,6 +275,15 @@ class myoLeg_reflex(object):
             stiffness=2 if self.optimize_stiffness else 0,
             impedance=self.ProsCtrl.n_params if self.ProsCtrl is not None else 0,
         )
+        # Reflex gain set of the parameters (param_layout.REFLEX_GAIN_SET): the controller reads
+        # p + gain_shift, so that a set-1 file (from before the 2D retune) runs as it was made.
+        if reflex_gain_set not in (1, REFLEX_GAIN_SET):
+            raise ValueError(f"reflex_gain_set must be 1 or {REFLEX_GAIN_SET}, got {reflex_gain_set!r}")
+        self.reflex_gain_set = reflex_gain_set
+        self.gain_shift = np.zeros(self.layout.total)
+        if reflex_gain_set == REFLEX_GAIN_SET:
+            base_shift = gain_shift(mode, self.is_bilat, init_pose)
+            self.gain_shift[: len(base_shift)] = base_shift
         expected_params = self.layout.total
         if len(control_params) != expected_params:
             raise ValueError(
@@ -283,7 +293,7 @@ class myoLeg_reflex(object):
 
         self.CONTROL_PARAM = control_params
 
-        self.update_init_pose_param_cmaes(self.CONTROL_PARAM[self.layout.slice_pose()])
+        self.update_init_pose_param_cmaes(self._set1_params()[self.layout.slice_pose()])
 
         # Store the action space for number of muscles
         self.action_space = self.env.sim.model.nu
@@ -318,6 +328,12 @@ class myoLeg_reflex(object):
         # Accessor for LocoCtrl
         self.cp = self.ReflexCtrl.cp
 
+    def _set1_params(self) -> np.ndarray:
+        """The parameter vector in gain-set-1 terms (p + gain_shift), which the reflex and pose
+        functions read; the device tails are unshifted."""
+        params = np.asarray(self.CONTROL_PARAM, dtype=float)
+        return params + self.gain_shift if self.gain_shift.any() else params
+
     def reset(self, params=None):
         self.env.reset()
 
@@ -328,9 +344,10 @@ class myoLeg_reflex(object):
         if len(self.CONTROL_PARAM) != self.layout.total:
             raise ValueError(f"Expected {self.layout.total} parameters, got {len(self.CONTROL_PARAM)}")
 
-        pose_params = self.CONTROL_PARAM[self.layout.slice_pose()]
+        set1_params = self._set1_params()
+        pose_params = set1_params[self.layout.slice_pose()]
         self.update_init_pose_param_cmaes(pose_params)
-        reflex_params = self.CONTROL_PARAM[self.layout.slice_reflex()]
+        reflex_params = set1_params[self.layout.slice_reflex()]
 
         # Exo spline tail (empty slice when the exo is disabled)
         spline_params_values = self.CONTROL_PARAM[self.layout.slice_spline()]
@@ -356,6 +373,7 @@ class myoLeg_reflex(object):
         self.adjust_initial_pose_cmaes()
         self.adjust_model_height()
         self._apply_rom_clamp()
+        self._place_device()
 
         if self.delayed:
             # Make one single timestep to obtain the joint velocities after reset.
@@ -412,6 +430,25 @@ class myoLeg_reflex(object):
         with no biological ankle (a prosthesis) is skipped by clamp_joint_rom."""
         sides = ("r", "l") if self.ankle_range_side == "both" else (self.ankle_range_side,)
         return tuple(f"ankle_angle_{side}" for side in sides)
+
+    def _floor_checked_bodies(self):
+        """Bodies (from index 2) whose origin check_pose_validity holds above the floor: all but
+        those excluded from contact with the world body. Cached."""
+        if not hasattr(self, "_floor_bodies"):
+            model = self.env.sim.model.ptr
+            # An exclude's signature is (body1 << 16) + body2 with body1 < body2; with the world, body2.
+            off_floor = {int(sig) for sig in model.exclude_signature if int(sig) >> 16 == 0}
+            self._floor_bodies = np.array([b for b in range(2, model.nbody) if b not in off_floor], dtype=int)
+        return self._floor_bodies
+
+    def _place_device(self):
+        """Close the device's equality constraints at the reset pose (see ctrl/device_equalities.py)."""
+        from ctrl_optim.ctrl.device_equalities import device_dofs, device_equalities, place_device_on_equalities
+
+        model, data = self.env.sim.model.ptr, self.env.sim.data.ptr
+        if not hasattr(self, "_device_eq"):
+            self._device_eq = (device_dofs(model), device_equalities(model))
+        place_device_on_equalities(model, data, *self._device_eq)
 
     def _apply_rom_clamp(self):
         """Hard-clamp the selected ankle(s) into the configured ROM after a physics
@@ -1228,7 +1265,9 @@ class myoLeg_reflex(object):
         # sit within a few mm of the ground after seating, so even a valid barefoot
         # stand failed.  A small negative tolerance flags real penetration while
         # letting the feet rest on the surface.)
-        if np.any((self.env.sim.data.xpos[2:][:, 2]) - self.height_offset < -0.005):
+        # A body excluded from contact with the world cannot touch the floor, so it is not checked
+        # (UTAnkleExo_L2's foot part, whose frame origin is on its lower edge, below the sole).
+        if np.any((self.env.sim.data.xpos[self._floor_checked_bodies(), 2]) - self.height_offset < -0.005):
             is_valid = False
 
         # Ensure at least 1 foot is on the ground

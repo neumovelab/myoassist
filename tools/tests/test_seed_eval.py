@@ -9,8 +9,28 @@ import pandas as pd
 import pytest
 
 from myoassist_utils.eval_utils import REF_KEYS
+from rl_train.analyzer.gait_data import GaitData
 from rl_train.run_seed_eval import episode_metrics, median_seed, summarize, training_curve
-from tools.tests.test_reference_emg import STRIDE, _gait_data
+
+STRIDE = 30
+
+
+def _gait_data(muscles) -> GaitData:
+    """Five strides of alternating stance (18 steps) and swing (12 steps) with constant activation."""
+    n = 5 * STRIDE + 5
+    stance = (np.arange(n) - 5) % STRIDE < 18
+    stance[:5] = False
+    data = GaitData()
+    column = [[float(v)] for v in stance * 100.0]
+    data.series_data["sensor_data"] = {f"{side}_{part}": {"data": column} for side in "rl" for part in ("foot", "toes")}
+    data.series_data["actuator_data"] = {f"{m}_r": {"force": [[0.0]] * n, "act": [[0.5]] * n} for m in muscles}
+    hip = [[float(v)] for v in np.cos(2 * np.pi * (np.arange(n) - 5) / STRIDE)]
+    data.series_data["joint_data"] = {
+        "pelvis_tx": {"qpos": [[0.0]] * n, "qvel": [[1.0]] * n},
+        "hip_flexion_r": {"qpos": hip, "qvel": [[0.0]] * n},
+    }
+    data.metadata["data_length"] = n
+    return data
 
 
 def _episode(fell=False):
@@ -18,9 +38,9 @@ def _episode(fell=False):
     n = data.metadata["data_length"]
     data.metadata.update(fell=fell, total_reward=3.0)
     data.metadata["actuator_info"] = {
-        "soleus_r": {"transmission": "tendon", "ctrlrange": [0.0, 1.0], "is_muscle": True},
-        "fdl_r": {"transmission": "tendon", "ctrlrange": [0.0, 1.0], "is_muscle": True},
-        "Exo_R": {"transmission": "joint", "ctrlrange": [-1.0, 0.0], "is_muscle": False},
+        "soleus_r": {"transmission": "tendon", "ctrlrange": [0.0, 1.0], "muscle": True, "side": "r"},
+        "fdl_r": {"transmission": "tendon", "ctrlrange": [0.0, 1.0], "muscle": True, "side": "r"},
+        "Exo_R": {"transmission": "joint", "ctrlrange": [-1.0, 0.0], "muscle": False, "side": "r"},
     }
     torque = -20.0 * np.sin(np.pi * ((np.arange(n) - 5) % STRIDE) / STRIDE)
     data.series_data["actuator_data"]["Exo_R"] = {"force": [[float(v)] for v in torque]}
