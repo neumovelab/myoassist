@@ -272,7 +272,6 @@ class EnvironmentHandler:
 
         from rl_train.train.policies.rl_agent_human import HumanActorCriticPolicy
         from rl_train.train.policies.rl_agent_exo import HumanExoActorCriticPolicy
-        from rl_train.train.policies.network_index_handler import SHARED_CRITIC, separate_critic_names
 
         if EnvironmentHandler.get_env_class(config.env_params.env_id).DRIVES_DEVICE:
             policy_class = HumanExoActorCriticPolicy
@@ -280,21 +279,9 @@ class EnvironmentHandler:
         else:
             policy_class = HumanActorCriticPolicy
             print("Using HumanActorCriticPolicy")
-
-        separate_critics = separate_critic_names(config.policy_params.custom_policy_params.net_indexing_info)
-        if separate_critics:
-            from rl_train.train.separate_critic_ppo import SeparateCriticPPO
-
-            assert policy_class is HumanExoActorCriticPolicy, "separate critics need the human and device policy"
-            assert config.ppo_params.mirror_coef == 0, "mirror_coef is not implemented for separate critics"
-            ppo_class = SeparateCriticPPO
-            print(f"One critic per agent: {separate_critics}")
-        else:
-            ppo_class = stable_baselines3.PPO
-
         if trained_model_path is not None:
             print(f"Loading trained model from {trained_model_path}")
-            model = ppo_class.load(
+            model = stable_baselines3.PPO.load(
                 trained_model_path,
                 env=env,
                 custom_objects={"policy_class": policy_class},
@@ -302,7 +289,7 @@ class EnvironmentHandler:
         elif config.env_params.prev_trained_policy_path:
             print(f"Loading previous trained policy from {config.env_params.prev_trained_policy_path}")
             # when should I reset the (value)network?
-            model = ppo_class.load(
+            model = stable_baselines3.PPO.load(
                 config.env_params.prev_trained_policy_path,
                 env=env,
                 custom_objects={"policy_class": policy_class},
@@ -338,7 +325,7 @@ class EnvironmentHandler:
                     **ppo_kwargs,
                 )
             else:
-                model = ppo_class(
+                model = stable_baselines3.PPO(
                     policy=policy_class,
                     env=env,
                     policy_kwargs=DictionableDataclass.to_dict(config.policy_params),
@@ -346,12 +333,6 @@ class EnvironmentHandler:
                     seed=config.env_params.seed,
                     **ppo_kwargs,
                 )
-        # A loaded policy keeps the networks it was saved with, whatever the config declares.
-        saved_critics = model.policy.policy_network.separate_critics
-        assert saved_critics == separate_critics, (
-            f"the config asks for the critics {separate_critics or [SHARED_CRITIC]}, but the loaded policy has "
-            f"{saved_critics or [SHARED_CRITIC]}"
-        )
         return model
 
     @staticmethod

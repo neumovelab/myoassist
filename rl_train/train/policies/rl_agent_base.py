@@ -27,9 +27,6 @@ torch.autograd.set_detect_anomaly(True)
 
 
 class BasePPOCustomNetwork(nn.Module):
-    # Names of the per-agent critics; empty for one critic shared by every actor.
-    separate_critics: list[str] = []
-
     def __init__(
         self,
         observation_space: spaces.Space,

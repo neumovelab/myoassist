@@ -7,7 +7,7 @@ import torch as th
 
 
 import rl_train.train.train_configs.config as myoassist_config
-from rl_train.train.policies.network_index_handler import SHARED_CRITIC, NetworkIndexHandler, separate_critic_names
+from rl_train.train.policies.network_index_handler import NetworkIndexHandler
 from rl_train.train.train_configs.config_imiatation_exo import ExoImitationTrainSessionConfig
 from rl_train.train.policies.rl_agent_base import BasePPOCustomNetwork, BaseCustomActorCriticPolicy
 
@@ -34,18 +34,8 @@ class CustomNetworkHumanExo(BasePPOCustomNetwork):
         return self.network_index_handler.map_network_to_action(network_output_dict)
 
     def forward_critic(self, obs: th.Tensor) -> th.Tensor:
-        """State values: [batch, 1] from the shared critic, [batch, agents] from separate ones."""
-        if not self.separate_critics:
-            return self.value_net(self.network_index_handler.map_observation_to_network(obs, SHARED_CRITIC))
-        values = [
-            getattr(self, f"value_net_{name}")(self.network_index_handler.map_observation_to_network(obs, name))
-            for name in self.separate_critics
-        ]
-        return th.cat(values, dim=1)
-
-    def sum_per_agent(self, per_actuator: th.Tensor) -> th.Tensor:
-        """Sum a [batch, actuators] quantity over the actuators of each agent, [batch, agents]."""
-        return th.stack([per_actuator[:, indices].sum(dim=1) for indices in self.agent_action_indices], dim=1)
+        value_obs = self.network_index_handler.map_observation_to_network(obs, "common_critic")
+        return self.value_net(value_obs)
 
     def _build_actor_mlp(self, net_name: str) -> nn.Sequential:
         """Tanh MLP sized from the config's index mappings for `net_name`."""
@@ -61,7 +51,7 @@ class CustomNetworkHumanExo(BasePPOCustomNetwork):
 
     def _single_actor_indexing(self) -> dict:
         """Index mapping for one actor and one critic over the full observation and action."""
-        actor_names = [name for name in self.net_arch if name != SHARED_CRITIC]
+        actor_names = [name for name in self.net_arch if name != "common_critic"]
         assert len(actor_names) == 1, (
             f"net_arch names {len(actor_names)} actors {actor_names}; without net_indexing_info there must be "
             f"exactly one, because nothing says which observations and actuators each would get"
@@ -69,7 +59,7 @@ class CustomNetworkHumanExo(BasePPOCustomNetwork):
         n_obs, n_act = self.observation_space.shape[0], self.action_space.shape[0]
         observation = [{"type": "range", "range": [0, n_obs]}]
         action = [{"type": "range_mapping", "range_net": [0, n_act], "range_action": [0, n_act]}]
-        return {actor_names[0]: {"observation": observation, "action": action}, SHARED_CRITIC: {"observation": observation}}
+        return {actor_names[0]: {"observation": observation, "action": action}, "common_critic": {"observation": observation}}
 
     def _uses_shared_side_exo(self) -> bool:
         """True when the config asks for one exo network applied to each leg in turn.
@@ -103,7 +93,7 @@ class CustomNetworkHumanExo(BasePPOCustomNetwork):
         shared-weight pair `exo_actor_r`/`exo_actor_l`) splits human and device; any other name
         builds one more actor. With no `net_indexing_info` at all, the one actor named in
         `net_arch` reads every observation and drives every actuator, human and device alike.
-        `reset_value_network` builds the critics. EnvironmentHandler._validate_action_layout checks
+        The critic is always `common_critic`. EnvironmentHandler._validate_action_layout checks
         that declared actors together drive every actuator.
         """
         if not self.net_indexing_info:
@@ -162,33 +152,18 @@ class CustomNetworkHumanExo(BasePPOCustomNetwork):
 
         self.actor_nets = actor_nets
 
-    def _build_critic_mlp(self, net_name: str) -> nn.Sequential:
+    def reset_value_network(self):
         value_layers = []
-        value_last_dim = self.network_index_handler.get_observation_num(net_name)
+        value_last_dim = self.network_index_handler.get_observation_num("common_critic")
 
-        for dim in self.net_arch[net_name]:
+        for dim in self.net_arch["common_critic"]:
             value_layers.append(nn.Linear(value_last_dim, dim))
             value_layers.append(nn.Tanh())
             value_last_dim = dim
 
         value_layers.append(nn.Linear(value_last_dim, 1))
-        return nn.Sequential(*value_layers)
 
-    def reset_value_network(self):
-        """Build the shared `common_critic`, or one critic per agent (see `separate_critic_names`)."""
-        self.separate_critics = separate_critic_names(self.net_indexing_info)
-        if not self.separate_critics:
-            self.value_net = self._build_critic_mlp(SHARED_CRITIC)
-            return
-
-        for name in self.separate_critics:
-            setattr(self, f"value_net_{name}", self._build_critic_mlp(name))
-        self.agent_action_indices = [
-            self.network_index_handler.get_action_indices(self.net_indexing_info[name]["critic_of"])
-            for name in self.separate_critics
-        ]
-        driven = sorted(i for indices in self.agent_action_indices for i in indices)
-        assert len(driven) == len(set(driven)), f"two agents drive the same actuator, so neither owns its reward: {driven}"
+        self.value_net = nn.Sequential(*value_layers)
 
 
 class HumanExoActorCriticPolicy(BaseCustomActorCriticPolicy):
@@ -213,22 +188,8 @@ class HumanExoActorCriticPolicy(BaseCustomActorCriticPolicy):
         actions = distribution.get_actions(deterministic=deterministic)
         actions = self.policy_network.network_index_handler.mask_default_value(actions)
 
-        if self.policy_network.separate_critics:
-            log_prob = self.policy_network.sum_per_agent(distribution.distribution.log_prob(actions))
-        else:
-            log_prob = distribution.log_prob(actions)
+        log_prob = distribution.log_prob(actions)
         return actions, value, log_prob
-
-    def evaluate_actions(self, obs: th.Tensor, actions: th.Tensor):
-        """As in the base class. Separate critics give one entry per sample and agent, flattened, in the
-        order of the minibatches of `PerAgentRolloutBuffer`."""
-        if not self.policy_network.separate_critics:
-            return super().evaluate_actions(obs, actions)
-        mean_actions, values = self.policy_network(obs)
-        distribution = self.action_dist.proba_distribution(mean_actions, self.log_std).distribution
-        log_prob = self.policy_network.sum_per_agent(distribution.log_prob(actions))
-        entropy = self.policy_network.sum_per_agent(distribution.entropy())
-        return values.flatten(), log_prob.flatten(), entropy.flatten()
 
     def reset_network(self, reset_shared_net: bool = False, reset_policy_net: bool = False, reset_value_net: bool = False):
         """Reset the networks if specified"""

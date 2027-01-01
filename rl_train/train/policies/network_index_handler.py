@@ -1,24 +1,6 @@
 import torch as th
 from gymnasium import spaces
 
-SHARED_CRITIC = "common_critic"
-
-
-def separate_critic_names(net_indexing_info: dict) -> list[str]:
-    """The critics of a config that gives each agent its own, or [] for the shared `common_critic`.
-
-    A critic is an entry with `critic_of`, the list of the actors it evaluates. Those actors are one
-    agent. Together the critics must cover every actor exactly once.
-    """
-    critics = [name for name, info in net_indexing_info.items() if "critic_of" in info]
-    if not critics:
-        return []
-    assert SHARED_CRITIC not in net_indexing_info, f"config declares both {SHARED_CRITIC} and separate critics {critics}"
-    evaluated = sorted(actor for name in critics for actor in net_indexing_info[name]["critic_of"])
-    actors = sorted(name for name, info in net_indexing_info.items() if "action" in info)
-    assert evaluated == actors, f"critic_of must list every actor exactly once; the actors are {actors}, listed are {evaluated}"
-    return critics
-
 
 class NetworkIndexHandler:
     def __init__(
@@ -64,16 +46,6 @@ class NetworkIndexHandler:
                 # The constant value will be applied directly to the action
                 pass
         return human_action_num
-
-    def get_action_indices(self, net_names: list[str]) -> list[int]:
-        """Action slots that the outputs of these networks fill."""
-        indices = []
-        for mapping in (mapping for name in net_names for mapping in self.net_indexing_info[name]["action"]):
-            if mapping["type"] == "range_mapping":
-                indices.extend(range(*mapping["range_action"]))
-            elif mapping["type"] == "index_mapping":
-                indices.extend(mapping["index"])
-        return sorted(indices)
 
     def map_observation_to_network(self, observation: th.Tensor, net_name: str):
         observation_num = self.get_observation_num(net_name)
