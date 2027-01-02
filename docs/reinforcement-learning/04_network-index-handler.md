@@ -131,6 +131,29 @@ All eight `device_sweep/` configs use this form.
 - No action output (critic only)
 - Focuses on state evaluation
 
+### Separate Critics
+
+By default one `common_critic` evaluates the human and the device together. To give each its own critic, replace `common_critic` with one entry per critic, and list in `critic_of` the actors it evaluates:
+
+```json
+"net_indexing_info": {
+  "human_actor": {"observation": [...], "action": [...]},
+  "exo_actor": {"observation": [...], "action": [...]},
+  "human_critic": {"critic_of": ["human_actor"], "observation": [...]},
+  "exo_critic": {"critic_of": ["exo_actor"], "observation": [...]}
+}
+```
+
+Name the same critics in `net_arch`. `imitation_tutorial_22_separate_critics.json` is a complete example; apart from the critics it equals `imitation_tutorial_22_separated_net_partial_obs.json`.
+
+- Each critic and its actors train as one PPO agent, with their own value, advantage and clipped probability ratio. This is multi-agent PPO with separate networks per agent ([Yu et al. 2022](https://arxiv.org/abs/2103.01955)); `rl_train/train/separate_critic_ppo.py` gives the losses.
+- The agents share the reward of the configuration.
+- `observation` decides what a critic sees: the full observation, or only what its actor sees.
+- Every actor needs exactly one critic. For `exo_actor_r` and `exo_actor_l`, list both under one critic.
+- `target_kl` compares with the KL divergence averaged over the agents.
+- A policy continued with `prev_trained_policy_path` must have been trained with the same critics.
+- `mirror_coef` and `algorithm: "SAC"` do not support separate critics.
+
 ## Configuration Structure
 
 The network indexing configuration follows this structure:
