@@ -9,9 +9,8 @@ MyoAssist consists of three main components that together support simulation, tr
 ## 1. Simulation Environments
 Forward simulations that combine musculoskeletal models with assistive devices.
 
-- **Currently available**: lower-limb exoskeletons and robotic prosthetic legs
-- **Planned additions**: upper-body wearable devices (prosthetic arms, back orthoses), non-wearable assistive devices (wheelchairs, externally actuated supports)
-- Includes baseline controllers for common assistive scenarios
+- **Lower limb**: exoskeletons and robotic prosthetic legs, with baseline controllers for common assistive scenarios
+- **Upper body and seated**: the Modular Prosthetic Limb, the Auxivo LiftSuit back exosuit, and a wheelchair, built by `assist_sim` (`assist_sim/upper_body.py`). These are fixed compositions, not registered Gym environments, and MyoAssist 1 provides no controller for them
 
 ## 2. Training Frameworks
 Tools to generate control policies or optimize behavior in simulation.

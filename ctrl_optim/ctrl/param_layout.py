@@ -35,6 +35,9 @@ The pose block and the device tails are never doubled.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
 
 # Length of MyoLocoCtrl.cp_keys actually consumed in each mode (the 2D keys are
 # the first 51; the 3D frontal-plane keys extend that to 63).
@@ -141,3 +144,68 @@ class ParamLayout:
     def slice_impedance(self) -> slice:
         start = self.base + self.spline + self.stiffness
         return slice(start, start + self.impedance)
+
+
+# Reflex gain sets. Set 1: the original hand-tuned nominal values of set_control_params_leg and
+# update_init_pose_param_cmaes, which no longer walk on the current 22-muscle model. Set 2 retunes
+# the 2D values (RETUNED_GAINS_2D): the controller reads a 2D parameter vector p as p + gain_shift,
+# so p = 1 walks, and a unit change of p moves each value by the same step as in set 1. The 3D
+# values are those of set 1 in both. A parameter file records its set in run_info.json
+# ("reflex_gain_set"); a results folder without one is set 1.
+REFLEX_GAIN_SET = 2
+RETUNED_GAINS_2D = Path(__file__).resolve().parent / "reflex" / "retuned_gains_2D.txt"
+RUN_INFO = "run_info.json"
+# Mirror of the 2D pose block for a walk_right start: swap the right and left joint angles
+# (hip, knee, ankle) and the right and left initial activations.
+_POSE_2D_MIRROR = [0, 2, 1, 4, 3, 6, 5, 7] + [8 + i for i in range(9, 18)] + [8 + i for i in range(9)]
+
+
+def gain_shift(control_mode: str, bilateral: bool = False, init_pose: str = "walk_left") -> np.ndarray:
+    """Shift of gain set 2 over set 1 for the reflex and pose blocks (``ParamLayout(control_mode,
+    bilateral).base`` values): the controller reads ``p + gain_shift`` in set-1 terms.
+
+    2D: RETUNED_GAINS_2D minus one, the reflex block on both legs when bilateral, the pose block
+    mirrored for walk_right; the pose block was retuned for walk_left, so another initial pose keeps
+    its pose block unshifted. 3D: zeros. Device tails are never shifted.
+    """
+    layout = ParamLayout(control_mode, bilateral=bilateral)
+    shift = np.zeros(layout.base)
+    if control_mode != "2D":
+        return shift
+    values = np.loadtxt(RETUNED_GAINS_2D) - 1.0
+    n_reflex, n_pose = REFLEX_N["2D"], pose_n("2D")
+    if values.shape != (n_reflex + n_pose,):
+        raise ValueError(f"{RETUNED_GAINS_2D}: expected {n_reflex + n_pose} values, got {values.shape}")
+    for leg in ("r_leg", "l_leg"):
+        shift[layout.slice_reflex_leg(leg)] = values[:n_reflex]
+    if init_pose == "walk_left":
+        shift[layout.slice_pose()] = values[n_reflex:]
+    elif init_pose == "walk_right":
+        shift[layout.slice_pose()] = values[n_reflex:][_POSE_2D_MIRROR]
+    return shift
+
+
+def params_gain_set(results_dir) -> int:
+    """Reflex gain set of the parameter files in a results folder: run_info.json's
+    "reflex_gain_set", or 1 for a folder from before gain sets were recorded."""
+    import json
+
+    info = Path(results_dir) / RUN_INFO
+    if not info.exists():
+        return 1
+    gain_set = json.loads(info.read_text(encoding="utf-8")).get("reflex_gain_set", 1)
+    if gain_set not in (1, REFLEX_GAIN_SET):
+        raise ValueError(f"{info}: unknown reflex_gain_set {gain_set!r}")
+    return gain_set
+
+
+def to_current_gain_set(params, gain_set: int, control_mode: str, bilateral: bool = False, init_pose: str = "walk_left"):
+    """A parameter vector of `gain_set` expressed in the current set (same controller behavior)."""
+    params = np.array(params, dtype=float)
+    if gain_set == REFLEX_GAIN_SET:
+        return params
+    if gain_set != 1:
+        raise ValueError(f"unknown reflex gain set {gain_set!r}")
+    shift = gain_shift(control_mode, bilateral, init_pose)
+    params[: len(shift)] -= shift
+    return params

@@ -24,6 +24,7 @@ rl_train/
 │   ├── myoassist_leg_base.py
 │   ├── myoassist_leg_imitation.py
 │   ├── myoassist_leg_imitation_exo.py
+│   ├── extensions.py
 │   └── environment_handler.py
 │
 ├── train/               # Training pipeline (configs, commands, policies)
@@ -54,6 +55,7 @@ rl_train/
 | `myoassist_leg_base.py` | `MyoAssistLegBase` | Base class that wires intrinsic simulation logic, observation construction and reward terms. |
 | `myoassist_leg_imitation.py` | `MyoAssistLegImitation` | Environment for **muscle-driven imitation learning** (human-only). |
 | `myoassist_leg_imitation_exo.py` | `MyoAssistLegImitationExo` | Variant that adds **exoskeleton actuation**. |
+| `extensions.py` | `ExtraObservation`, `ExtraReward` | Observation entries and reward terms that a config adds from your own code (see [Extension Hooks](07_extension-hooks.md)). |
 | `environment_handler.py` | `EnvironmentHandler` | Factory that instantiates and vectorizes envs based on JSON config. |
 
 ### `train/`
@@ -99,7 +101,7 @@ Contains reference gait trajectories (e.g., **NPZ** files) used for imitation or
 ## Extending the Pipeline
 
 1. **Add a new terrain**: set `env_params.terrain` to a terrain config ([Terrains](https://myoassist.neumove.org/modeling/terrains/)). Use a JSON path or an inline config. See [Defining an Environment](../getting-started/defining-an-environment.md).
-2. **Custom reward**: subclass `MyoAssistLegBase` and override `get_reward_dict()`, `_calculate_base_reward()` or `_calculate_reward_per_step()`.
+2. **New observation, reward term or environment class**: add it from your own module, without editing `rl_train`. See [Extension Hooks](07_extension-hooks.md).
 3. **Different algorithm**: the algorithm is selected in `EnvironmentHandler.get_stable_baselines3_model()`, which already switches to `MirrorPPO` when `ppo_params.mirror_coef > 0`. Add further SB3 algorithms there, not in `run_train.py`, which imports none.
 4. **New plots**: add a function in `analyzer/gait_analyze.py` and call it from `train_analyzer.py`.
 

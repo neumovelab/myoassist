@@ -16,7 +16,10 @@ build-backend = "setuptools.build_meta"
 # release that targets mujoco 3.4.0. Older dm-control (<=1.0.34) indexes the MjData field
 # `B_colind`, which mujoco 3.4 moved to MjModel, so MyoSuite's dm-control physics backend
 # crashes on env creation with 1.0.31. 1.0.37+ requires mujoco>=3.5, above our ceiling.
-override-dependencies = ["mujoco>=3.4,<3.5", "dm-control==1.0.36"]
+#
+# The override replaces every package's mujoco requirement, so it also carries the MuJoCo pin of
+# the MyoAssist 1 paper (3.4.0). It hides a sibling's own floor, which is why myo-sim is pinned too.
+override-dependencies = ["mujoco==3.4.0", "dm-control==1.0.36"]
 
 [tool.pytest.ini_options]
 # The RL smoke tests import their shared fixtures as `from tools.tests.conftest import ...`,

@@ -41,6 +41,7 @@ The agent outputs actions that control:
 ## Key Features
 
 - **Multi-Actor Support**: Separate networks for human muscles and exoskeleton actuators (see [Network Index Handler](04_network-index-handler.md)).
+- **Extension Hooks**: Add observations, reward terms and environment classes from your own code (see [Extension Hooks](07_extension-hooks.md)).
 - **Variable Terrain**: Train on flat, sloped, rough, or tiled terrain, defined by [Terrains](https://myoassist.neumove.org/modeling/terrains/).
 - **Reference Motion Imitation**: Optional imitation reward using ground-truth gait trajectories.
 - **Realtime Evaluation**: Run policies in realtime with `--flag_realtime_evaluate`.
@@ -193,7 +194,19 @@ python rl_train/run_policy_eval.py [path/to/trainsession/folder]
 | `--no-show` | Skip the pop-out composite window. |
 | `--varying` | Replace `evaluate_param_list` with a single SINUSOIDAL 0.8-1.4 m/s rollout and emit the speed-tracking composite. |
 | `--cmap {rainbow,teal,bluered}` | Speed color map for varying-speed composites. |
+| `--no-emg-overlay` | Leave the reference EMG (Perry and Burnfield) out of the muscle activation panels. It is drawn by default. |
 | `--legacy-plots` | Also write the legacy per-panel PNGs. |
+
+
+### Several training seeds
+
+Evaluate the same configuration trained with several seeds:
+
+```bash
+python -m rl_train.run_seed_eval [session folder] [session folder] ... --output-dir [folder]
+```
+
+Every session walks the same episodes, the `--varying` rollout once per evaluation seed (101 to 110 unless `--eval-seeds` says otherwise). The evaluation seed sets the start frame. The output folder gets one CSV row per training seed with the mean and the standard deviation over the seeds (`seeds.csv`), the single episodes, the activations over the gait cycle next to the reference EMG, and a figure of the training curves. The script also names the training seed with the median evaluation return. `--help` defines every column.
 
 
 After training, an `analyze_results` folder will be created inside your `train_session` directory.  

@@ -33,6 +33,7 @@ from ctrl_optim.optim.optim_utils.config_parser import parse_bat_config
 from myoassist_utils.eval_utils import (
     CompositeInputs,
     build_composite,
+    write_muscle_emg_metrics,
     load_cma_fitness,
 )
 from myoassist_utils.env_spec import slope_deg_from_terrain
@@ -153,6 +154,7 @@ def _build_config_from_args(args, cfg_dict: dict) -> tuple[CtrlOptimEvalConfig, 
         render_width=cfg_dict.get("render_width", 1920),
         render_height=cfg_dict.get("render_height", 960),
         show_actuators=cfg_dict.get("show_actuators", True),
+        video_fps=args.video_fps if args.video_fps is not None else cfg_dict.get("video_fps"),
     )
     return eval_config, output_dir, pkl_file, results_dir
 
@@ -172,7 +174,18 @@ def main():
     parser.add_argument("--exo-bool", type=lambda v: v.lower() == "true", default=None)
     parser.add_argument("--no-show", action="store_true", help="Skip pop-out window.")
     parser.add_argument(
-        "--export-video", action="store_true", help="Record the full rollout and write rollout.mp4 to the output dir."
+        "--export-video",
+        action="store_true",
+        help="Record the full rollout and write replay.mp4 (real time) to the output dir.",
+    )
+    parser.add_argument(
+        "--video-fps",
+        type=float,
+        default=None,
+        help="Frame rate of the replay (default: every control step, 50 fps). A lower rate renders fewer frames.",
+    )
+    parser.add_argument(
+        "--no-emg-overlay", action="store_true", help="Leave the reference EMG off the muscle activation panels."
     )
     args = parser.parse_args()
 
@@ -241,7 +254,12 @@ def main():
         ),
         save_path=composite_path,
         show=not args.no_show,
+        emg_overlay=not (args.no_emg_overlay or cfg_dict.get("no_emg_overlay", False)),
     )
+
+    # 4. Activation vs the reference EMG, per right-side muscle (correlation, time above 0.9)
+    metrics_path = write_muscle_emg_metrics(gait_data, os.path.join(output_dir, "muscle_emg_metrics.csv"))
+    print(f"  Muscle activation vs reference EMG saved to {metrics_path}")
 
 
 if __name__ == "__main__":

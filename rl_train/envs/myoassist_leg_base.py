@@ -4,6 +4,7 @@ import os
 os.environ["GIT_PYTHON_REFRESH"] = "quiet"
 from myosuite.utils import gym
 from myosuite.envs import env_base
+from rl_train.envs.extensions import ExtraObservation, ExtraReward, load_extensions
 from rl_train.train.train_configs.config import TrainSessionConfigBase
 from rl_train.utils.data_types import DictionableDataclass
 import collections
@@ -14,6 +15,12 @@ class MyoAssistLegBase(env_base.MujocoEnv):
     MYO_CREDIT = """\
     NeuMove MyoLegBase
     """
+
+    # What the training code needs to know about an environment class. A subclass inherits both, so
+    # registering it with gymnasium is enough to train it (see EnvironmentHandler.get_env_class).
+    SESSION_CONFIG_TYPE = TrainSessionConfigBase
+    # True if the policy also drives the device's actuators, which selects HumanExoActorCriticPolicy.
+    DRIVES_DEVICE = False
 
     class VelocityMode(Enum):
         UNIFORM = 0
@@ -146,6 +153,11 @@ class MyoAssistLegBase(env_base.MujocoEnv):
         self._lumbar_joint_fixed_angle = env_params.lumbar_joint_fixed_angle
         self._lumbar_joint_damping_value = env_params.lumbar_joint_damping_value
 
+        self._extra_observations = load_extensions(
+            ExtraObservation, env_params.extra_observations, self.DEFAULT_OBS_KEYS + ["time"]
+        )
+        self.obs_entry_keys = self.DEFAULT_OBS_KEYS + [entry.name for entry in self._extra_observations]
+
         self.observation_joint_pos_keys = env_params.observation_joint_pos_keys
         self.observation_joint_vel_keys = env_params.observation_joint_vel_keys
         self.observation_joint_sensor_keys = env_params.observation_joint_sensor_keys
@@ -193,6 +205,11 @@ class MyoAssistLegBase(env_base.MujocoEnv):
             else:
                 self.rwd_keys_wt[key] = value
 
+        self._extra_rewards = load_extensions(
+            ExtraReward, env_params.extra_rewards, [*self.rwd_keys_wt, "dense", "sparse", "solved", "done"]
+        )
+        self.rwd_keys_wt.update({term.name: term.weight for term in self._extra_rewards})
+
         # The weights as configured, so a curriculum can scale from them repeatedly rather than
         # compounding its own output.
         self._rwd_keys_wt_configured = dict(self.rwd_keys_wt)
@@ -207,16 +224,16 @@ class MyoAssistLegBase(env_base.MujocoEnv):
         # self.renderer = self.sim._create_renderer(self.sim)
 
         super()._setup(
-            obs_keys=self.DEFAULT_OBS_KEYS,
+            obs_keys=self.obs_entry_keys,
             weighted_reward_keys=self.rwd_keys_wt,
             frame_skip=frame_skip,
             **kwargs,
         )
 
-        # Check if the keys in DEFAULT_OBS_KEYS are in the keys of the observation dictionary
+        # Every observation entry is declared, by DEFAULT_OBS_KEYS or by the config, and computed.
         obs_dict_keys = list(self.get_obs_dict(self.sim).keys())
-        assert (set(self.DEFAULT_OBS_KEYS + ["time"])) == set(obs_dict_keys), (
-            f"DEFAULT_OBS_KEYS != get_obs_dict.keys. DEFAULT_OBS_KEYS: {self.DEFAULT_OBS_KEYS}, get_obs_dict keys: {obs_dict_keys}"
+        assert set(self.obs_entry_keys + ["time"]) == set(obs_dict_keys), (
+            f"declared observation entries {self.obs_entry_keys} != get_obs_dict keys {obs_dict_keys}"
         )
         actual_reward_keys = list(self.get_reward_dict(self.sim).keys())
         assert (set(list(self.rwd_keys_wt.keys()) + ["dense", "sparse", "solved", "done"])) == set(actual_reward_keys), (
@@ -287,6 +304,10 @@ class MyoAssistLegBase(env_base.MujocoEnv):
         obs_dict["sensor"] = np.array(obs_dict["sensor"])
 
         obs_dict["target_velocity"] = np.array([self._target_velocity])
+
+        # After the default entries, so the indices of net_indexing_info keep their meaning.
+        for entry in self._extra_observations:
+            obs_dict[entry.name] = entry(self)
 
         return obs_dict
 
@@ -375,6 +396,7 @@ class MyoAssistLegBase(env_base.MujocoEnv):
         }
         # Update base_reward with reward_per_steps
         base_reward.update(reward_per_steps)
+        base_reward.update({term.name: term(self) for term in self._extra_rewards})
 
         info = {
             "muscle_activations": muscle_activations,

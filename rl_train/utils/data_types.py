@@ -12,6 +12,11 @@ class DictionableDataclass:
         if data is None:
             return instance
 
+        unknown = sorted(set(data) - {field.name for field in fields(instance)})
+        assert not (unknown and getattr(cls, "REJECT_UNKNOWN_KEYS", False)), (
+            f"unknown key(s) {unknown} in {cls.__name__}; known are {[field.name for field in fields(instance)]}"
+        )
+
         for field in fields(instance):
             field_name = field.name
             field_type = field.type

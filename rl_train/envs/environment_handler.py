@@ -1,19 +1,33 @@
-import numpy as np
+import importlib
 import json
+
+import numpy as np
+from gymnasium.envs.registration import load_env_creator
 from stable_baselines3.common.vec_env import SubprocVecEnv
 from myosuite.utils import gym
 from rl_train.utils.data_types import DictionableDataclass
 from rl_train.train.train_configs.config import TrainSessionConfigBase
 
 
-# Env ids whose policy drives the device's non-muscle actuators (HumanExoActorCriticPolicy).
-# Every other env id selects the muscle-only HumanActorCriticPolicy. Single source of truth
-# for both the policy switch in get_stable_baselines3_model and the guard below, which is
-# only correct as long as the two agree.
-_EXO_ENV_IDS = ("myoAssistLegImitationExo-v0",)
-
-
 class EnvironmentHandler:
+    @staticmethod
+    def get_env_class(env_id: str) -> type:
+        """The registered environment class of `env_id`.
+
+        `module:id` imports the module first, as in `gymnasium.make`. That is where an environment
+        defined outside this repo registers itself.
+        """
+        module, _, name = env_id.rpartition(":")
+        if module:
+            importlib.import_module(module)
+        env_class = load_env_creator(gym.spec(name).entry_point)
+        from rl_train.envs.myoassist_leg_base import MyoAssistLegBase
+
+        assert isinstance(env_class, type) and issubclass(env_class, MyoAssistLegBase), (
+            f"env_id {env_id!r} is not a MyoAssistLegBase environment: {env_class}"
+        )
+        return env_class
+
     @staticmethod
     def _validate_action_layout(model_xml: str, config) -> None:
         """Fail fast when a config's action layout disagrees with the composed model.
@@ -47,11 +61,11 @@ class EnvironmentHandler:
         env_id = config.env_params.env_id
         composed = f"env_id={env_id!r}, msk_key={config.env_params.msk_key!r}, device_key={config.env_params.device_key!r}"
 
-        if n_motor > 0 and env_id not in _EXO_ENV_IDS:
+        if n_motor > 0 and not EnvironmentHandler.get_env_class(env_id).DRIVES_DEVICE:
             raise ValueError(
                 f"Composed model has {n_motor} motor actuator(s) but {composed} selects the "
-                f"muscle-only policy, so nothing would drive them. Use an exo env id "
-                f"({', '.join(_EXO_ENV_IDS)}) or a device that adds no motor actuators."
+                f"muscle-only policy, so nothing would drive them. Use myoAssistLegImitationExo-v0, "
+                f"another environment with DRIVES_DEVICE, or a device that adds no motor actuators."
             )
 
         # Always present (config.py CustomPolicyParams), empty for a config that does not
@@ -208,21 +222,9 @@ class EnvironmentHandler:
 
         return ref_data_dict
 
-    def get_config_type_from_session_id(session_id):
-        # from rl_train.envs import myo_leg_18_reward_per_step
-        from rl_train.train.train_configs.config import TrainSessionConfigBase
-        from rl_train.train.train_configs.config_imitation import ImitationTrainSessionConfig
-        from rl_train.train.train_configs.config_imiatation_exo import ExoImitationTrainSessionConfig
-
-        # Create appropriate config based on env_id
-        print(f"session_id: {session_id}")
-        if session_id == "myoAssistLeg-v0":
-            return TrainSessionConfigBase
-        elif session_id in ["myoAssistLegImitation-v0"]:
-            return ImitationTrainSessionConfig
-        elif session_id == "myoAssistLegImitationExo-v0":
-            return ExoImitationTrainSessionConfig
-        raise ValueError(f"Invalid session id: {session_id}")
+    @staticmethod
+    def get_config_type_from_session_id(session_id: str) -> type[TrainSessionConfigBase]:
+        return EnvironmentHandler.get_env_class(session_id).SESSION_CONFIG_TYPE
 
     @staticmethod
     def get_session_config_from_path(config_path, class_type):
@@ -262,18 +264,37 @@ class EnvironmentHandler:
     @staticmethod
     def get_stable_baselines3_model(config: TrainSessionConfigBase, env, trained_model_path: str | None = None):
         import stable_baselines3
+
+        assert config.algorithm in ("PPO", "SAC"), f"algorithm must be 'PPO' or 'SAC'; got {config.algorithm!r}"
+        # Before the policy imports below: they switch on autograd anomaly detection process-wide.
+        if config.algorithm == "SAC":
+            return EnvironmentHandler._get_sac_model(config, env, trained_model_path)
+
         from rl_train.train.policies.rl_agent_human import HumanActorCriticPolicy
         from rl_train.train.policies.rl_agent_exo import HumanExoActorCriticPolicy
+        from rl_train.train.policies.network_index_handler import SHARED_CRITIC, separate_critic_names
 
-        if config.env_params.env_id in _EXO_ENV_IDS:
+        if EnvironmentHandler.get_env_class(config.env_params.env_id).DRIVES_DEVICE:
             policy_class = HumanExoActorCriticPolicy
             print("Using HumanExoActorCriticPolicy")
         else:
             policy_class = HumanActorCriticPolicy
             print("Using HumanActorCriticPolicy")
+
+        separate_critics = separate_critic_names(config.policy_params.custom_policy_params.net_indexing_info)
+        if separate_critics:
+            from rl_train.train.separate_critic_ppo import SeparateCriticPPO
+
+            assert policy_class is HumanExoActorCriticPolicy, "separate critics need the human and device policy"
+            assert config.ppo_params.mirror_coef == 0, "mirror_coef is not implemented for separate critics"
+            ppo_class = SeparateCriticPPO
+            print(f"One critic per agent: {separate_critics}")
+        else:
+            ppo_class = stable_baselines3.PPO
+
         if trained_model_path is not None:
             print(f"Loading trained model from {trained_model_path}")
-            model = stable_baselines3.PPO.load(
+            model = ppo_class.load(
                 trained_model_path,
                 env=env,
                 custom_objects={"policy_class": policy_class},
@@ -281,12 +302,14 @@ class EnvironmentHandler:
         elif config.env_params.prev_trained_policy_path:
             print(f"Loading previous trained policy from {config.env_params.prev_trained_policy_path}")
             # when should I reset the (value)network?
-            model = stable_baselines3.PPO.load(
+            model = ppo_class.load(
                 config.env_params.prev_trained_policy_path,
                 env=env,
                 custom_objects={"policy_class": policy_class},
                 # policy_kwargs=DictionableDataclass.to_dict(config.policy_params),
                 verbose=2,
+                # Without it the run would reuse the seed saved in the checkpoint.
+                seed=config.env_params.seed,
                 **DictionableDataclass.to_dict(config.ppo_params),
             )
             # print(f"Resetting network: {config.custom_policy_params.reset_shared_net_after_load=}, {config.custom_policy_params.reset_policy_net_after_load=}, {config.custom_policy_params.reset_value_net_after_load=}")
@@ -308,20 +331,62 @@ class EnvironmentHandler:
                     policy_kwargs=DictionableDataclass.to_dict(config.policy_params),
                     verbose=2,
                     mirror_coef=mirror_coef,
+                    seed=config.env_params.seed,
                     obs_perm=obs_perm,
                     act_perm=act_perm,
                     n_muscle_actuators=n_muscle,
                     **ppo_kwargs,
                 )
             else:
-                model = stable_baselines3.PPO(
+                model = ppo_class(
                     policy=policy_class,
                     env=env,
                     policy_kwargs=DictionableDataclass.to_dict(config.policy_params),
                     verbose=2,
+                    seed=config.env_params.seed,
                     **ppo_kwargs,
                 )
+        # A loaded policy keeps the networks it was saved with, whatever the config declares.
+        saved_critics = model.policy.policy_network.separate_critics
+        assert saved_critics == separate_critics, (
+            f"the config asks for the critics {separate_critics or [SHARED_CRITIC]}, but the loaded policy has "
+            f"{saved_critics or [SHARED_CRITIC]}"
+        )
         return model
+
+    @staticmethod
+    def _get_sac_model(config, env, trained_model_path: str | None = None):
+        """SB3 SAC with its standard MlpPolicy, configured by `config.sac_params`."""
+        import stable_baselines3
+
+        custom_policy_params = config.policy_params.custom_policy_params
+        # Ignoring it would hand a restricted device actor the full observation without a word.
+        assert not custom_policy_params.net_indexing_info, (
+            "net_indexing_info routes observations to separate PPO actors; SAC has one actor over the "
+            "full observation and action. Remove it, or use algorithm 'PPO'."
+        )
+        if trained_model_path is not None:
+            print(f"Loading trained model from {trained_model_path}")
+            return stable_baselines3.SAC.load(trained_model_path, env=env)
+
+        sac_kwargs = DictionableDataclass.to_dict(config.sac_params)
+        net_arch = sac_kwargs.pop("net_arch")
+        if config.env_params.prev_trained_policy_path:
+            assert not (custom_policy_params.reset_policy_net_after_load or custom_policy_params.reset_value_net_after_load), (
+                "reset_*_net_after_load is implemented for the PPO policies only"
+            )
+            print(f"Loading previous trained policy from {config.env_params.prev_trained_policy_path}")
+            return stable_baselines3.SAC.load(
+                config.env_params.prev_trained_policy_path, env=env, verbose=2, seed=config.env_params.seed, **sac_kwargs
+            )
+        return stable_baselines3.SAC(
+            policy="MlpPolicy",
+            env=env,
+            policy_kwargs={"net_arch": net_arch},
+            verbose=2,
+            seed=config.env_params.seed,
+            **sac_kwargs,
+        )
 
     @staticmethod
     def _mirror_permutations(config):
@@ -337,6 +402,9 @@ class EnvironmentHandler:
         from myoassist_utils.compose import compose_env_model
         from rl_train.train.policies.mirror import action_permutation, observation_permutation
 
+        assert not config.env_params.extra_observations, (
+            "mirror_coef mirrors the default observation entries only; nothing says how extra_observations mirror"
+        )
         model = mujoco.MjModel.from_xml_string(
             compose_env_model(
                 config.env_params.msk_key,

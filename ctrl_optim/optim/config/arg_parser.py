@@ -135,6 +135,7 @@ def initParser() -> argparse.Namespace:
     group.add_argument("-kine", "--kinematics", action="store_true", help="Flag for Kinematics optimization")
     group.add_argument("-kine_grf", "--kinematics_grf", action="store_true", help="Flag for Kinematics optimization")
     group.add_argument("-kine_grf_musc", "--kinematics_grf_musc", action="store_true", help="Flag for Kinematics optimization")
+    group.add_argument("-kine_musc", "--kinematics_musc", action="store_true", help="Kinematics and reference EMG tracking")
     group.add_argument("-vel_musc", "--vel_musc", action="store_true", help="Velocity Muscle profile")
     group.add_argument("-vel_musc_grf", "--vel_musc_grf", action="store_true", help="Vel Musc Profile GRF")
 
@@ -166,6 +167,12 @@ def initParser() -> argparse.Namespace:
     cmaes_group.add_argument("--maxiter", type=int, help="(int) Max iteration to run")
     cmaes_group.add_argument("--threads", type=int, help="(int) Number of threads for CMA-ES")
     cmaes_group.add_argument("--sigma_gain", type=int, help="(int) Multipliers for initial sigma value of 0.01")
+    cmaes_group.add_argument(
+        "--seed",
+        type=int,
+        default=1,
+        help="(int) CMA-ES random seed, positive (pycma reads 0 as the clock); saved in run_info.json",
+    )
 
     # Output and misc options
     output_group = parser.add_argument_group("Output and Misc Options")

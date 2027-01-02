@@ -1,7 +1,8 @@
 """CO build-and-step smoke: compose + reflex_interface + planar_root, end to end.
 
 For each representative (model, device, mode, reflex_mode) case, build the reflex
-env with the canonical ``np.ones`` x0 (what ``train.py`` seeds CMA-ES with), reset,
+env with the canonical ``np.ones`` x0 (what ``train.py`` seeds CMA-ES with; in 2D the nominal
+values of reflex gain set 2, see the last tests), reset,
 and confirm the initial pose is valid -- the ``check_pose_validity`` gate that
 ``walk_cost`` turns into the ``1.2e6`` sim-error sentinel -- then step the reflex
 controller and confirm ``qpos`` stays finite. There is no learning-quality
@@ -35,6 +36,8 @@ import pytest
 
 from ctrl_optim.ctrl.reflex.reflex_interface import myoLeg_reflex
 from ctrl_optim.optim.cost_functions.evaluate_cost import EFFORT_GROUPS, evaluateCost
+from ctrl_optim.ctrl.param_layout import RETUNED_GAINS_2D
+from myoassist_utils.reference_emg import load_reference_emg
 
 REF_DIR = Path(__file__).resolve().parents[2] / "ctrl_optim" / "optim" / "ref_data"
 
@@ -157,7 +160,7 @@ def test_reflex_env_builds_and_steps(case):
     # and rotation and the pelvis list and rotation) before it checks the strides. A time
     # limit equal to the rollout length makes it unpack even a rollout that fell.
     one_step = np.genfromtxt(REF_DIR / "ref_kinematics_radians.csv", delimiter=",")
-    one_emg = np.genfromtxt(REF_DIR / "ref_EMG.csv", delimiter=",")
+    one_emg = load_reference_emg()
     cost = evaluateCost(
         store, env.dt, env.mode, len(store), 0, env.muscles_dict, "Kine", one_step, one_emg, "ref_diff", 1.25, 5, 0.1, 1.5
     )
@@ -195,3 +198,124 @@ def test_anatomics_config_replays_with_its_rom_side():
         cfg = parse_bat_config(str(REF_DIR.parents[1] / "optim" / "training_configs" / f"anatomics_rom.{ext}"))
         assert cfg["ankle_range"] == [-0.1745, 0.2618]
         assert cfg["ankle_range_side"] == "r"
+
+
+def _walk_env(params, gain_set, sim_time=5):
+    env = myoLeg_reflex(
+        sim_time=sim_time, control_params=params, mode="2D", init_pose="walk_left", delayed=False, slope_deg=0,
+        msk_key="myolegs22", device_key="Tutorial_L1", leg_model="22", reflex_mode="uni", exo_bool=False,
+        reflex_gain_set=gain_set,
+    )  # fmt: skip
+    env.reset(params)
+    return env
+
+
+def test_all_ones_walks_in_2d():
+    # Gain set 2 retunes the 2D nominal values: the hand-tuned set 1 at ones falls at about 0.5 s
+    # on the current 22-muscle model, so CMA-ES began in the early-termination stage.
+    env = _walk_env(np.ones(77), 2)
+    assert env.check_pose_validity()
+    for _ in range(env.timestep_limit):
+        _, t, done = env.run_reflex_step_Cost()
+        assert not done, f"the 2D nominal values fell at {t:.2f} s"
+
+
+def test_gain_set_2_at_ones_is_set_1_at_the_retuned_values():
+    a, b = _walk_env(np.ones(77), 2, sim_time=1), _walk_env(np.loadtxt(RETUNED_GAINS_2D), 1, sim_time=1)
+    for _ in range(a.timestep_limit):
+        a.run_reflex_step_Cost()
+        b.run_reflex_step_Cost()
+    np.testing.assert_allclose(np.asarray(a.env.sim.data.qpos), np.asarray(b.env.sim.data.qpos), atol=1e-9)
+
+
+# Devices whose DOFs equality constraints tie to the human (all others have none, so the reset
+# projection leaves them as they were).
+TIED_DEVICES = ["Hippo_L1", "STRIDE_L2", "UTAnkleExo_L2"]
+POSE_JOINTS = ("pelvis_tx", "pelvis_ty", "pelvis_tilt", "hip_flexion_r", "hip_flexion_l", "knee_angle_r",
+               "knee_angle_l", "ankle_angle_r", "ankle_angle_l")  # fmt: skip
+
+
+def _reset_env(device, place=True, monkeypatch=None):
+    if not place:
+        monkeypatch.setattr(myoLeg_reflex, "_place_device", lambda self: None)
+    env = myoLeg_reflex(
+        sim_time=1, control_params=np.ones(77), mode="2D", init_pose="walk_left", delayed=False, slope_deg=0,
+        msk_key="myolegs22", device_key=device, leg_model="22", exo_bool=False,
+    )  # fmt: skip
+    env.reset()
+    if not place:
+        monkeypatch.undo()
+    return env
+
+
+@pytest.mark.parametrize("device", TIED_DEVICES)
+def test_reset_puts_the_device_on_its_equalities(device, monkeypatch):
+    from ctrl_optim.ctrl import device_equalities as de
+
+    env = _reset_env(device)
+    model, data = env.env.sim.model.ptr, env.env.sim.data.ptr
+    eq_ids = de.device_equalities(model)
+    assert len(eq_ids) and len(de.device_dofs(model))
+    residual, jacobian = de._residual_and_jacobian(model, data, eq_ids)
+    assert np.max(np.abs(residual)) < de.MAX_RESIDUAL
+    assert np.max(np.abs(jacobian @ data.qvel)) < 1e-9, "the device velocity is not on the constraint tangent"
+    # Before the projection the device started millimetres off (UT 57 mm at ones).
+    unplaced = _reset_env(device, place=False, monkeypatch=monkeypatch)
+    r0, _ = de._residual_and_jacobian(unplaced.env.sim.model.ptr, unplaced.env.sim.data.ptr, eq_ids)
+    assert np.max(np.abs(r0)) > 1e-3
+    # The human pose is the reset's: the projection moves device DOFs only.
+    for name in POSE_JOINTS:
+        assert data.joint(name).qpos[0] == unplaced.env.sim.data.ptr.joint(name).qpos[0], name
+
+
+def test_reset_projection_is_a_no_op_without_device_equalities():
+    from ctrl_optim.ctrl import device_equalities as de
+
+    env = _reset_env("Tutorial_L1")
+    model, data = env.env.sim.model.ptr, env.env.sim.data.ptr
+    assert len(de.device_equalities(model)) == 0
+    qpos, qvel = data.qpos.copy(), data.qvel.copy()
+    assert de.place_device_on_equalities(model, data) == 0.0
+    np.testing.assert_array_equal(data.qpos, qpos)
+    np.testing.assert_array_equal(data.qvel, qvel)
+
+
+def test_floor_check_skips_only_bodies_that_cannot_touch_the_floor():
+    # UTAnkleExo_L2's foot part has its frame origin on its lower edge, below the sole, and is
+    # excluded from contact with the world; checking it made every UT pose invalid (1.2e6).
+    env = _reset_env("UTAnkleExo_L2")
+    model = env.env.sim.model.ptr
+    if not any(int(sig) >> 16 == 0 for sig in model.exclude_signature):
+        pytest.skip("needs assist_sim 1.1.1 (UTAnkleExo_L2 foot part excluded from the floor)")
+    skipped = sorted(set(range(2, model.nbody)) - set(env._floor_checked_bodies().tolist()))
+    assert [model.body(b).name for b in skipped] == ["UTAnkleExo_L2_part3_dx", "UTAnkleExo_L2_part3_sx"]
+    assert env.check_pose_validity()
+    bare = _reset_env("Tutorial_L1")
+    assert bare._floor_checked_bodies().tolist() == list(range(2, bare.env.sim.model.nbody))
+
+
+def test_kine_musc_is_kine_plus_emg_tracking():
+    from argparse import Namespace
+
+    from ctrl_optim.optim.config.environment import get_optimization_suffix, get_optimization_type
+    from ctrl_optim.optim.cost_functions.evaluate_cost import FINAL_TERMS
+
+    flags = {k: False for k in ("effort", "effort_knee", "classic", "kinematics", "velocity", "velocity_grf",
+                                "kinematics_grf", "kinematics_grf_musc", "vel_musc", "vel_musc_grf")}  # fmt: skip
+    assert get_optimization_type(Namespace(**flags, kinematics_musc=True)) == "Kine_musc"
+    assert get_optimization_suffix("Kine_musc") == "Kine_musc"
+    assert FINAL_TERMS["Kine_musc"] == FINAL_TERMS["Kine"] + ("emg",)
+
+    env = _walk_env(np.ones(77), 2, sim_time=10)
+    store = []
+    for _ in range(env.timestep_limit):
+        cost_dict, sim_time, done = env.run_reflex_step_Cost()
+        store.append({"obj_func_out": cost_dict.copy(), "sim_time": sim_time})
+        assert not done
+    one_step = np.genfromtxt(REF_DIR / "ref_kinematics_radians.csv", delimiter=",")
+    args = (store, env.dt, env.mode, env.timestep_limit, 0, env.muscles_dict)
+    rest = (one_step, load_reference_emg(), "ref_diff", 1.25, 5, 0.125, 1.5)
+    kine = evaluateCost(*args, "Kine", *rest, eval_mode=True)
+    musc = evaluateCost(*args, "Kine_musc", *rest, eval_mode=True)
+    assert musc["EMG_Cost"] > 0
+    assert musc["Final_Cost"] == pytest.approx(kine["Final_Cost"] + musc["EMG_Cost"])

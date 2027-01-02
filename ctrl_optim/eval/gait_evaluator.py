@@ -9,14 +9,17 @@ behavior consistent with the rest of the project.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
 
+from ctrl_optim.ctrl.param_layout import params_gain_set
 from ctrl_optim.ctrl.reflex.reflex_interface import myoLeg_reflex
 from ctrl_optim.eval.camera_setup import CameraConfig, CameraController
 from rl_train.analyzer.gait_data import GaitData
+from myoassist_utils.video import VideoWriter, frame_stride, realtime_fps
 
 
 @dataclass
@@ -58,9 +61,11 @@ class CtrlOptimEvalConfig:
     render_width: int = 1920
     render_height: int = 960
     show_actuators: bool = True
-    # Video
+    # Video (streamed to the file while the rollout runs)
     export_video: bool = False
-    video_fps: int = 100
+    # Frame rate of the video, always played in real time: None renders every control step
+    # (1 / env.dt); a lower rate renders every k-th step, which shortens the export.
+    video_fps: Optional[float] = None
 
 
 class CtrlOptimGaitEvaluator:
@@ -72,6 +77,8 @@ class CtrlOptimGaitEvaluator:
     def run(self, video_path: Optional[str] = None) -> tuple[GaitData, Optional[np.ndarray]]:
         cfg = self.config
         params = np.loadtxt(cfg.param_file)
+        # Replay in the reflex gain set the parameters were optimized with (run_info.json).
+        gain_set = params_gain_set(os.path.dirname(os.path.abspath(cfg.param_file)))
 
         env = myoLeg_reflex(
             sim_time=cfg.sim_time,
@@ -93,6 +100,7 @@ class CtrlOptimGaitEvaluator:
             ankle_range=cfg.ankle_range,
             ankle_range_side=cfg.ankle_range_side,
             optimize_impedance=cfg.optimize_impedance,
+            reflex_gain_set=gain_set,
         )
         env.reset()
 
@@ -115,13 +123,36 @@ class CtrlOptimGaitEvaluator:
 
         gait_data = GaitData()
         timesteps = int(cfg.sim_time / env.dt)
-        skeleton_frame: Optional[np.ndarray] = None
-        capture_at = timesteps // 2
-        record_video = cfg.export_video and video_path is not None
-        frames: list[np.ndarray] = []
+        writer, stride = None, 1
+        if cfg.export_video and video_path is not None:
+            stride, fps = frame_stride(realtime_fps(env.dt), cfg.video_fps)
+            try:
+                writer = VideoWriter(video_path, fps)
+            except Exception as e:
+                print(f"Warning: video export failed: {e}")
 
         print(f"  Running {timesteps} timesteps...")
 
+        try:
+            skeleton_frame = self._roll_out(env, cfg, camera_ctrl, gait_data, mj_model, mj_data, timesteps, writer, stride)
+        finally:
+            if writer is not None:
+                writer.close()
+                print(f"  Replay saved to {video_path} ({writer.frames} frames at {writer.fps:g} fps)")
+
+        try:
+            env.close() if hasattr(env, "close") else None
+        except Exception:
+            pass
+
+        return gait_data, skeleton_frame
+
+    @staticmethod
+    def _roll_out(env, cfg, camera_ctrl, gait_data, mj_model, mj_data, timesteps, writer, stride=1) -> Optional[np.ndarray]:
+        """Step the rollout, record GaitData, stream every `stride`-th frame to `writer`, and return the
+        mid-rollout frame."""
+        capture_at = timesteps // 2
+        skeleton_frame: Optional[np.ndarray] = None
         for i in range(timesteps):
             _, _, is_done = env.run_reflex_step_Cost()
 
@@ -137,41 +168,18 @@ class CtrlOptimGaitEvaluator:
             # rendering — keeps `distance_traveled` continuous.
             camera_ctrl.update_camera(i, env.dt)
 
-            if i == capture_at or record_video:
+            to_video = writer is not None and i % stride == 0
+            if i == capture_at or to_video:
                 frame = camera_ctrl.render_frame()
                 if frame is not None:
                     if i == capture_at:
                         skeleton_frame = frame
-                    if record_video:
-                        frames.append(frame)
+                    if to_video:
+                        writer.append(frame)
 
             if is_done:
                 print(f"  Simulation terminated early at timestep {i}")
                 if skeleton_frame is None:
                     skeleton_frame = camera_ctrl.render_frame()
                 break
-
-        try:
-            env.close() if hasattr(env, "close") else None
-        except Exception:
-            pass
-
-        if record_video and frames:
-            self._write_video(frames, video_path, cfg.video_fps)
-
-        return gait_data, skeleton_frame
-
-    @staticmethod
-    def _write_video(frames, path: str, fps: int) -> None:
-        try:
-            import imageio
-
-            with imageio.get_writer(path, fps=fps, codec="libx264", quality=9) as w:
-                for f in frames:
-                    arr = np.asarray(f)
-                    if arr.dtype != np.uint8:
-                        arr = (arr * 255).astype(np.uint8) if arr.max() <= 1.0 else arr.astype(np.uint8)
-                    w.append_data(arr)
-            print(f"  Replay saved to {path}")
-        except Exception as e:
-            print(f"Warning: video export failed: {e}")
+        return skeleton_frame

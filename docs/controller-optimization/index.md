@@ -27,7 +27,7 @@ Controller optimization in MyoAssist tunes a reflex-based musculoskeletal contro
 - **`run_ctrl_minimal.py`**: Simple reflex control testing with random parameters
 - **`run_ctrl.py`**: Full simulation with video generation and parameter loading
 - **`run_optim.py`**: CMA-ES optimization runner for controller tuning
-- **`run_eval.py`**: Results evaluation and analysis
+- **`run_eval.py`**: Results evaluation and analysis. `--export-video` also writes `replay.mp4`, in real time (one frame per 20 ms control step, 50 fps); `--video-fps 25` renders every second step, which halves the rendering time, most of the export on an integrated GPU
 
 <div style="display: flex; gap: 20px; margin: 20px 0;">
   <div class="info-box" style="flex: 1; margin: 0;">

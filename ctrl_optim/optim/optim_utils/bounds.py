@@ -26,6 +26,7 @@ from ctrl_optim.ctrl.param_layout import (
     POSE_JOINT_N,
     VALID_MUSC_MODELS,
     ParamLayout,
+    gain_shift,
 )
 
 # Global set by train.py (``bounds_mod.input_args = input_args``); supplies the
@@ -137,6 +138,11 @@ def get_bounds(
 
     layout = ParamLayout(control_mode, bilateral=bil, spline=spline, stiffness=stiff, impedance=imp)
     bound_vect = _build_bound_vect(layout)
+    # Gain set 2 reads p + gain_shift (param_layout.REFLEX_GAIN_SET), so the bounds of the reflex and
+    # pose values move by the same amount: a gain stays non-negative, an activation in its range.
+    init_pose = getattr(input_args, "pose_key", "walk_left") if input_args is not None else "walk_left"
+    for i, delta in enumerate(gain_shift(control_mode, bil, init_pose)):
+        bound_vect[i] = [bound_vect[i][0] - delta, bound_vect[i][1] - delta]
     bound_start = [b[0] for b in bound_vect]
     bound_end = [b[1] for b in bound_vect]
     return [bound_start, bound_end]

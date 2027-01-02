@@ -14,6 +14,7 @@ from ctrl_optim.optim.cost_functions import effort_costs
 from ctrl_optim.optim.cost_functions.evaluate_cost import (
     calculate_grf_cost,
     calculate_velocity_cost,
+    find_stance_feet,
     resolve_cost_weights,
 )
 from ctrl_optim.optim.cost_functions.kinematic_costs import calculate_kinematic_costs
@@ -82,6 +83,20 @@ def test_effort_full_activation_at_1_m_s_is_one():
     assert effort_costs.calculate_effort_cost(act, np.array([0, 100]), 2.0, 0.02) == pytest.approx(1.0)
 
 
+def test_stance_feet_are_the_striking_feet():
+    # Alternating gait: the striking foot is unloaded (in swing) before its event, the other loaded.
+    grf = np.zeros((40, 2))  # left, right (body weights)
+    grf[0:10, 1] = 1.0  # right stance; left strikes at 10
+    grf[10:20, 0] = 1.0  # left stance; right strikes at 20
+    grf[18:20, 0] = 0.5
+    grf[20:30, 1] = 1.0
+    grf[30:40, 0] = 1.0
+    angles = np.zeros((40, 7))
+    angles[:, 3] = 1.0  # the ankle angles must not decide the side
+    left, right = find_stance_feet([10, 20, 30], angles, grf)
+    assert (left, right) == ([10, 30], [20])
+
+
 def test_emg_cost_is_mean_squared_error(stride_data):
     _, iv = stride_data
     muscles_dict = {"l_leg": {"SOL": [0], "TA": [1]}, "r_leg": {"SOL": [2], "TA": [3]}}
@@ -90,6 +105,22 @@ def test_emg_cost_is_mean_squared_error(stride_data):
     ref[:, 10] = 0.1  # TA reference; SOL reference stays 0
     cost = effort_costs.calculate_emg_profile_cost(act, ref, muscles_dict, "2D", iv)
     assert cost == pytest.approx((0.3**2 + 0.2**2) / 2)  # mean of the SOL and TA groups
+
+
+def test_emg_cost_scores_each_leg_in_its_own_phase():
+    # Strides from left heel strike: the left leg follows the reference as is, the right leg
+    # half a cycle later. Activations that do exactly that cost (almost) nothing.
+    n_strides, stride = 3, 100
+    iv = np.arange(0, 2 * n_strides + 1) * (stride // 2)
+    ref = np.zeros((100, 11))
+    ref[:, 8] = 0.4 + 0.4 * np.cos(2 * np.pi * np.arange(100) / 100)  # GAS
+    left = np.tile(ref[:, 8], n_strides + 1)
+    muscles_dict = {"l_leg": {"GAS": [0]}, "r_leg": {"GAS": [1]}}
+    own_phase = np.c_[left, np.roll(left, 50)]
+    assert effort_costs.calculate_emg_profile_cost(own_phase, ref, muscles_dict, "2D", iv) < 1e-3
+    # Both legs in the left leg's phase: the right leg is scored against its own (shifted) curve.
+    same_phase = np.c_[left, left]
+    assert effort_costs.calculate_emg_profile_cost(same_phase, ref, muscles_dict, "2D", iv) == pytest.approx(0.16, rel=0.02)
 
 
 def test_joint_limit_cost_layout():

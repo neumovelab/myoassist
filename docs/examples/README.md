@@ -13,6 +13,9 @@ full field reference.
 | `env_tiled_course.json` | `myolegs22` | `Humotech_L1` | tiled 1×3 course: flat → slope → stairs |
 | `env_tiled_random.json` | `myolegs22` | `OpenExo_L1` | randomized 3×3 tiled grid |
 
+[`terrain_height_map/`](terrain_height_map/README.md) is a training tutorial: it adds a terrain height map to
+the observations without editing MyoAssist.
+
 ## Use one
 
 ```bash
